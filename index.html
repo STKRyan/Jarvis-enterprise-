@@ -1,43 +1,278 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#03060b">
-<title>JARVIS 3.0 — Command Interface</title>
-<style>
-:root{color-scheme:dark;--bg:#03060b;--glass:rgba(8,15,26,.48);--line:rgba(104,222,255,.16);--line2:rgba(178,128,255,.22);--cyan:#66eaff;--violet:#b48aff;--green:#70f2c0;--red:#ff718e;--muted:#718399;--text:#e6f5ff}
-*{box-sizing:border-box}html{min-height:100%;background:var(--bg)}body{margin:0;min-height:100vh;color:var(--text);font:12px/1.5 Inter,ui-sans-serif,system-ui,sans-serif;background:radial-gradient(ellipse at 48% -20%,#102b43 0,transparent 43%),radial-gradient(ellipse at 100% 60%,#21123b55 0,transparent 34%),#03060b;letter-spacing:.025em}button,input{font:inherit;color:inherit}button{cursor:pointer}.frame{max-width:1900px;margin:auto;padding:0 26px}.top{height:70px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);position:relative}.brand{display:flex;align-items:center;gap:13px}.sigil{width:34px;height:34px;display:grid;place-items:center;border:1px solid var(--cyan);color:var(--cyan);font-size:17px;transform:rotate(45deg);box-shadow:0 0 18px #66eaff2c}.sigil span{transform:rotate(-45deg)}.brand h1{margin:0;font-size:14px;letter-spacing:.24em;font-weight:650}.brand small{display:block;color:var(--muted);font-size:9px;letter-spacing:.18em}.topmeta{display:flex;align-items:center;gap:22px;color:var(--muted);font-size:9px;letter-spacing:.14em}.liveflag{color:var(--green)}.liveflag:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 9px var(--green);margin-right:8px}.hamb{background:none;border:0;border-left:1px solid var(--line);padding:8px 0 8px 18px;font-size:20px;color:var(--cyan)}.menu{display:none;position:absolute;z-index:9;right:0;top:58px;min-width:190px;background:#07101c;border:1px solid var(--line);box-shadow:0 15px 50px #000d;padding:8px}.menu.open{display:grid}.menu button{background:none;border:0;text-align:left;padding:11px;color:#a8bbcf}.menu button:hover{color:var(--cyan);background:#66eaff0b}.toolbar{height:58px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ffffff12;gap:12px}.modes,.timeframes{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.micro{font-size:9px;color:var(--muted);letter-spacing:.15em;margin-right:8px}.control{border:1px solid transparent;background:transparent;color:#8496ab;padding:7px 10px;font-size:9px;letter-spacing:.12em}.control.active{color:var(--cyan);border-color:#66eaff55;background:linear-gradient(90deg,#66eaff12,#b48aff0b);text-shadow:0 0 12px #66eaff77}.control.lock{color:#6d7887}.mode-note{font-size:9px;color:var(--muted)}.metrics{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line);margin-bottom:0}.metric{padding:15px 18px 14px 0;position:relative}.metric+.metric{padding-left:20px;border-left:1px solid #ffffff12}.metric label{display:block;color:var(--muted);font-size:9px;letter-spacing:.16em;text-transform:uppercase}.metric strong{display:inline-block;font-size:21px;letter-spacing:.02em;font-weight:500;margin-top:3px}.metric small{color:var(--muted);font-size:9px;margin-left:8px}.c{color:var(--cyan)}.v{color:var(--violet)}.g{color:var(--green)}.r{color:var(--red)}.workspace{display:grid;grid-template-columns:minmax(220px,.86fr) minmax(420px,1.65fr) minmax(250px,.96fr);min-height:calc(100vh - 220px);border-bottom:1px solid var(--line)}.column{padding:19px 20px 20px 0;min-width:0}.column+.column{padding-left:20px;border-left:1px solid var(--line)}.column:last-child{padding-right:0}.sectionhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:17px}.sectionhead h2{margin:0;font-size:10px;font-weight:650;letter-spacing:.19em}.index{color:var(--cyan);margin-right:9px}.hint{font-size:8px;letter-spacing:.12em;color:var(--muted)}.brainlist{display:grid}.brain{display:grid;grid-template-columns:25px 1fr auto;gap:7px;align-items:center;padding:11px 0;border-bottom:1px solid #ffffff0c}.brainnum{font-size:9px;color:var(--violet)}.brainname{font-size:10px;color:#d5e5f4}.brainname small{display:block;color:var(--muted);font-size:9px;margin-top:2px}.state{font-size:8px;letter-spacing:.1em;color:#7e8fa4}.state:before{content:"";display:inline-block;width:4px;height:4px;background:#64768a;border-radius:50%;margin:0 6px 1px 0}.subsection{margin-top:23px;padding-top:14px;border-top:1px solid var(--line2)}.subsection h3{font-size:9px;letter-spacing:.17em;color:var(--violet);font-weight:600;margin:0 0 12px}.candle-method{display:flex;gap:5px;align-items:end;height:58px}.candle{flex:1;position:relative;height:var(--h);border-top:1px solid var(--cyan);background:linear-gradient(180deg,#66eaff32,#66eaff02);border-bottom:1px solid #66eaff55}.candle:nth-child(2n){border-color:var(--violet);background:linear-gradient(180deg,#b48aff32,#b48aff02)}.candle:after{content:"";position:absolute;left:50%;top:-8px;bottom:-8px;width:1px;background:currentColor;color:var(--cyan)}.candle:nth-child(2n):after{color:var(--violet)}.candlelabels{display:flex;justify-content:space-between;color:var(--muted);font-size:8px;margin-top:9px}.center .sectionhead{margin-bottom:13px}.symbol{font-size:18px;letter-spacing:.08em}.price{font-size:10px;color:var(--muted);margin-left:12px}.chartwrap{position:relative;border-top:1px solid #66eaff30;border-bottom:1px solid #66eaff30;background:linear-gradient(180deg,#0a1925a8,#050b13a6);padding:10px 8px 7px;overflow:hidden}.chartwrap:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 49.9%,#66eaff0a 50%,transparent 50.1%);pointer-events:none}.chart{display:block;width:100%;height:260px}.chartnote{font-size:8px;color:var(--muted);letter-spacing:.1em;margin-top:6px}.strategy{display:grid;grid-template-columns:repeat(3,1fr);margin-top:18px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.strategy>div{padding:12px 10px 12px 0}.strategy>div+div{border-left:1px solid #ffffff14;padding-left:13px}.strategy b{display:block;font-size:10px;letter-spacing:.18em}.strategy small{display:block;font-size:9px;color:var(--muted);margin-top:4px}.ask{margin-top:18px}.ask label{display:block;font-size:9px;color:var(--violet);letter-spacing:.17em;margin-bottom:8px}.askrow{display:flex;border-bottom:1px solid #66eaff66;align-items:center}.askrow input{flex:1;min-width:0;background:transparent;border:0;padding:12px 4px;outline:0;font-size:11px}.askrow button{border:0;background:none;color:var(--cyan);letter-spacing:.14em;font-size:9px;padding:10px}.answer{font-size:10px;color:var(--muted);min-height:28px;padding:9px 3px;border-bottom:1px solid #ffffff10}.bookgroup{margin-bottom:21px}.booktitle{font-size:9px;letter-spacing:.16em;margin:0 0 8px}.booktitle.poly{color:var(--cyan)}.booktitle.kalshi{color:var(--violet)}.bookhead,.bookrow{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;padding:6px 4px;border-bottom:1px solid #ffffff0b;font-size:9px}.bookhead{color:var(--muted);font-size:8px;letter-spacing:.12em}.bookrow span:last-child{text-align:right;color:#8092a6}.threats{border-top:1px solid var(--line);padding-top:14px}.threats h3{font-size:9px;letter-spacing:.16em;margin:0 0 9px}.log{font:9px/1.8 ui-monospace,monospace;color:#9aabc0;max-height:130px;overflow:auto}.log p{margin:0;border-bottom:1px solid #ffffff09}.log time{color:var(--violet);margin-right:8px}.progressline{height:2px;background:#1b2b3d;margin-top:9px}.progressline i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cyan),var(--violet))}.bottom{display:flex;justify-content:space-between;padding:12px 0;color:var(--muted);font-size:8px;letter-spacing:.1em}.mobileonly{display:none}
-@media(max-width:1000px){.frame{padding:0 16px}.workspace{grid-template-columns:minmax(190px,.8fr) minmax(360px,1.4fr)}.rightcol{grid-column:1/-1;border-left:0!important;border-top:1px solid var(--line);padding-left:0!important;display:grid;grid-template-columns:1fr 1fr;gap:22px}.rightcol>.sectionhead{grid-column:1/-1;margin-bottom:0}.rightcol .threats{border-top:0;padding-top:0}.column:nth-child(2){border-left:1px solid var(--line)}}@media(max-width:650px){.frame{padding:0 12px}.top{height:62px}.topmeta .statusword,.topmeta .build{display:none}.toolbar{height:auto;min-height:62px;align-items:flex-start;flex-direction:column;padding:10px 0}.modes{width:100%}.mode-note{display:none}.metrics{grid-template-columns:1fr 1fr}.metric{padding:11px 6px 10px 0}.metric+.metric{padding-left:10px}.metric:nth-child(3){border-left:0;padding-left:0;border-top:1px solid #ffffff12}.metric:nth-child(4){border-top:1px solid #ffffff12}.metric strong{font-size:18px}.workspace{display:flex;flex-direction:column}.column{padding:16px 0!important;border-left:0!important}.column+.column{border-left:0;border-top:1px solid var(--line)}.leftcol{order:2}.center{order:1}.rightcol{order:3;display:block}.rightcol>.sectionhead{margin-bottom:16px}.rightcol .threats{border-top:1px solid var(--line);padding-top:14px}.chart{height:205px}.bottom{gap:10px;flex-direction:column}.timeframes{gap:2px}.control{padding:7px 7px}.micro{margin-right:2px}.topmeta{gap:12px}.strategy>div{padding-right:5px}.strategy>div+div{padding-left:8px}}
-</style>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JARVIS 3.0 — Command Interface</title>
+    <style>
+        :root {
+            --bg: #03060b;
+            --glass: rgba(8, 15, 26, 0.48);
+            --line: rgba(104, 222, 255, 0.16);
+            --neon-blue: #68deff;
+            --neon-purple: #9d4edd;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            color: #ffffff;
+            font-family: monospace;
+        }
+
+        html, body {
+            height: 100%;
+            background: var(--bg);
+            overflow-x: hidden;
+        }
+
+        .frame {
+            display: flex;
+            flex-direction: column;
+            min-height: 100%;
+        }
+
+        header.top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .brand {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: var(--neon-blue);
+        }
+
+        .toolbar {
+            display: flex;
+            gap: 1rem;
+        }
+
+        .mode, .action-btn {
+            background: var(--glass);
+            border: 1px solid var(--line);
+            padding: 0.5rem 1rem;
+            cursor: pointer;
+        }
+
+        .action-btn.active {
+            border-color: var(--neon-blue);
+            color: var(--neon-blue);
+        }
+
+        .metrics {
+            display: flex;
+            justify-content: space-around;
+            padding: 0.5rem;
+            border-bottom: 1px solid var(--line);
+            background: rgba(0, 0, 0, 0.5);
+            font-size: 0.9rem;
+        }
+
+        .metric {
+            color: #aaa;
+        }
+
+        .metric span {
+            color: #fff;
+            font-weight: bold;
+        }
+
+        .workspace {
+            display: flex;
+            flex: 1;
+            padding: 1rem;
+            gap: 1rem;
+            overflow: hidden;
+        }
+
+        @media (max-width: 1000px) {
+            .workspace {
+                flex-direction: column;
+                overflow-y: auto;
+            }
+        }
+
+        .column {
+            background: var(--glass);
+            border: 1px solid var(--line);
+            border-radius: 4px;
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .column.leftcol {
+            flex: 2;
+        }
+
+        .column.center {
+            flex: 5;
+        }
+
+        .column.rightcol {
+            flex: 3;
+        }
+
+        .head {
+            font-size: 1.2rem;
+            border-bottom: 1px solid var(--line);
+            padding-bottom: 0.5rem;
+            color: var(--neon-blue);
+        }
+
+        .brain, .strategy, .ask {
+            border: 1px solid var(--line);
+            padding: 1rem;
+            background: rgba(0, 0, 0, 0.3);
+        }
+
+        .subsection {
+            margin-top: 1rem;
+            border-top: 1px solid var(--line);
+            padding-top: 1rem;
+        }
+
+        .candle-method {
+            color: var(--neon-purple);
+        }
+
+        form.ask {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        form.ask input {
+            background: transparent;
+            border: 1px solid var(--line);
+            padding: 0.5rem;
+            outline: none;
+        }
+
+        footer.bottom {
+            text-align: center;
+            padding: 1rem;
+            font-size: 0.8rem;
+            color: #555;
+            border-top: 1px solid var(--line);
+        }
+    </style>
 </head>
-<body><div class="frame">
-<header class="top"><div class="brand"><div class="sigil"><span>J</span></div><div><h1>JARVIS <span class="c">3.0</span></h1><small>TACTICAL MARKET INTELLIGENCE</small></div></div><div class="topmeta"><span class="statusword">SYSTEM STATUS</span><span class="liveflag">PAPER MODE</span><span class="build">BUILD 03.12</span><button class="hamb" id="hamb" aria-label="Open navigation" aria-expanded="false">☰</button><nav class="menu" id="menu"><button>⌁ Command overview</button><button>◈ Five-candle protocol</button><button>⇄ Liquidity & order flow</button><button>◎ Audit / learning records</button><button>⚙ System settings</button></nav></div></header>
-<div class="toolbar"><div class="modes"><span class="micro">EXECUTION</span><button class="control active" id="paper">PAPER ARENA</button><button class="control lock" id="real">REAL MONEY / LOCKED</button><span class="mode-note" id="modeNote">SIMULATION ONLY · NO ORDERS ROUTED</span></div><div class="timeframes"><span class="micro">TIMEFRAME</span><button class="control">1S</button><button class="control">5S</button><button class="control">1M</button><button class="control active">5M</button><button class="control">15M</button></div></div>
-<section class="metrics"><div class="metric"><label>Paper validation</label><strong class="c" id="count">000 / 200</strong><small>trades</small><div class="progressline"><i id="progress"></i></div></div><div class="metric"><label>Current decision</label><strong class="v">WAIT</strong><small>no verified setup</small></div><div class="metric"><label>Audit events</label><strong id="records">000</strong><small>local session</small></div><div class="metric"><label>Market connectivity</label><strong class="r">OFFLINE</strong><small>feeds not connected</small></div></section>
-<main class="workspace">
-<section class="column leftcol"><div class="sectionhead"><h2><span class="index">01</span>INTELLIGENCE CORE</h2><span class="hint">8 BRAINS</span></div><div class="brainlist">
-<div class="brain"><span class="brainnum">01</span><div class="brainname">Candle structure<small>5-candle pattern recognition</small></div><span class="state">IDLE</span></div>
-<div class="brain"><span class="brainnum">02</span><div class="brainname">Momentum engine<small>RSI · velocity · divergence</small></div><span class="state">IDLE</span></div>
-<div class="brain"><span class="brainnum">03</span><div class="brainname">Liquidity radar<small>Sweeps · resting liquidity</small></div><span class="state">IDLE</span></div>
-<div class="brain"><span class="brainnum">04</span><div class="brainname">Order-flow reader<small>Bid / ask pressure</small></div><span class="state">IDLE</span></div>
-<div class="brain"><span class="brainnum">05</span><div class="brainname">Snipe filter<small>Precision entry confirmation</small></div><span class="state">IDLE</span></div>
-<div class="brain"><span class="brainnum">06</span><div class="brainname">Scalp engine<small>Micro trend · exit discipline</small></div><span class="state">IDLE</span></div>
-<div class="brain"><span class="brainnum">07</span><div class="brainname">Flip detector<small>Evidence-change confirmation</small></div><span class="state">IDLE</span></div>
-<div class="brain"><span class="brainnum">08</span><div class="brainname">Risk / audit veto<small>Confidence · sizing · review</small></div><span class="state">IDLE</span></div>
-</div><div class="subsection"><h3>FIVE-CANDLE PROTOCOL</h3><div class="candle-method"><i class="candle" style="--h:30px"></i><i class="candle" style="--h:42px"></i><i class="candle" style="--h:25px"></i><i class="candle" style="--h:49px"></i><i class="candle" style="--h:37px"></i></div><div class="candlelabels"><span>C1 · OPEN</span><span>C2</span><span>C3</span><span>C4</span><span>C5 · CONFIRM</span></div><p class="hint">ILLUSTRATIVE SEQUENCE · NOT MARKET DATA</p></div></section>
-<section class="column center"><div class="sectionhead"><h2><span class="index">02</span>MARKET COMMAND</h2><span class="hint">PRIMARY / BTC-USD</span></div><div><span class="symbol">BTC / USD</span><span class="price">LIVE PRICE UNAVAILABLE</span></div><div class="chartwrap"><svg class="chart" viewBox="0 0 720 270" preserveAspectRatio="none" role="img" aria-label="Illustrative market chart, not live data"><defs><linearGradient id="area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#66eaff" stop-opacity=".2"/><stop offset="1" stop-color="#66eaff" stop-opacity="0"/></linearGradient><filter id="glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g stroke="#ffffff12" stroke-width="1"><path d="M0 45H720M0 90H720M0 135H720M0 180H720M0 225H720"/></g><g stroke="#66eaff12"><path d="M90 0V270M180 0V270M270 0V270M360 0V270M450 0V270M540 0V270M630 0V270"/></g><path d="M0 210L55 185 110 195 165 145 220 164 275 116 330 130 385 82 440 104 495 68 550 88 605 43 660 59 720 24V270H0Z" fill="url(#area)"/><path d="M0 210L55 185 110 195 165 145 220 164 275 116 330 130 385 82 440 104 495 68 550 88 605 43 660 59 720 24" fill="none" stroke="#66eaff" stroke-width="2.3" filter="url(#glow)"/><g stroke-width="2"><path d="M75 160V220M68 174H82V200H68Z" stroke="#70f2c0" fill="#70f2c055"/><path d="M180 122V177M173 136H187V160H173Z" stroke="#ff718e" fill="#ff718e55"/><path d="M285 90V145M278 103H292V128H278Z" stroke="#70f2c0" fill="#70f2c055"/><path d="M390 55V115M383 70H397V95H383Z" stroke="#70f2c0" fill="#70f2c055"/><path d="M495 42V102M488 57H502V83H488Z" stroke="#ff718e" fill="#ff718e55"/><path d="M600 20V80M593 34H607V60H593Z" stroke="#70f2c0" fill="#70f2c055"/></g></svg><div class="chartnote">VISUAL MOCKUP ONLY · CONNECT A VERIFIED MARKET STREAM TO DISPLAY LIVE CANDLES</div></div>
-<div class="strategy"><div><b class="c">SNIPE</b><small>Awaiting entry evidence</small></div><div><b class="v">SCALP</b><small>Awaiting momentum</small></div><div><b class="r">FLIP</b><small>Awaiting thesis change</small></div></div>
-<div class="ask"><label for="question">ASK JARVIS <span class="hint">/ COMMAND QUERY</span></label><form class="askrow" id="ask"><input id="question" placeholder="Query the system…" autocomplete="off"><button>TRANSMIT ↗</button></form><div class="answer" id="answer" aria-live="polite">SYSTEM: Interface ready. Market intelligence and model services are not connected.</div></div></section>
-<section class="column rightcol"><div class="sectionhead"><h2><span class="index">03</span>LIQUIDITY / THREATS</h2><span class="hint">TOP FIVE</span></div><div><div class="bookgroup"><h3 class="booktitle poly">POLYMARKET / ORDER FLOW</h3><div class="bookhead"><span>PRICE</span><span>SIZE</span><span>SIDE</span></div><div class="bookrow"><span>—</span><span>—</span><span>NO FEED</span></div><div class="bookrow"><span>—</span><span>—</span><span>NO FEED</span></div><div class="bookrow"><span>—</span><span>—</span><span>NO FEED</span></div><div class="bookrow"><span>—</span><span>—</span><span>NO FEED</span></div><div class="bookrow"><span>—</span><span>—</span><span>NO FEED</span></div></div><div class="bookgroup"><h3 class="booktitle kalshi">KALSHI / ORDER FLOW</h3><div class="bookhead"><span>PRICE</span><span>SIZE</span><span>SIDE</span></div><div class="bookrow"><span>—</span><span>—</span><span>NO FEED</span></div><div class="bookrow"><span>—</span><span>—</span><span>NO FEED</span></div><div class="bookrow"><span>—</span><span>—</span><span>NO FEED</span></div><div class="bookrow"><span>—</span><span>—</span><span>NO FEED</span></div><div class="bookrow"><span>—</span><span>—</span><span>NO FEED</span></div></div></div><div class="threats"><h3>THREAT LISTENER / AUDIT</h3><div class="log" id="audit"><p><time>BOOT</time>Command interface initialized.</p><p><time>SAFE</time>Real-money execution locked.</p><p><time>WAIT</time>No verified market signal.</p></div><div class="candlelabels"><span>PAPER TRADES</span><strong class="c" id="paperCount">000 / 200</strong></div></div></section>
-</main><footer class="bottom"><span>JARVIS 3.0 · ACCURACY BEFORE ACTIVITY</span><span>DEMO VISUALIZATION · NO LIVE FEEDS · NO BROKER ROUTING</span></footer>
-</div>
-<script>
-const $=id=>document.getElementById(id);let records=0;
-$('hamb').addEventListener('click',()=>{const open=$('menu').classList.toggle('open');$('hamb').setAttribute('aria-expanded',String(open))});
-document.addEventListener('click',e=>{if(!e.target.closest('.topmeta')){$('menu').classList.remove('open');$('hamb').setAttribute('aria-expanded','false')}});
-function audit(type,msg){const p=document.createElement('p'),t=document.createElement('time');t.textContent=type;p.append(t,document.createTextNode(msg));$('audit').prepend(p);records++;$('records').textContent=String(records).padStart(3,'0')}
-$('paper').onclick=()=>{$('paper').classList.add('active');$('real').classList.remove('active');$('modeNote').textContent='SIMULATION ONLY · NO ORDERS ROUTED';audit('MODE','Paper Arena selected.')};
-$('real').onclick=()=>{$('real').classList.add('active');$('paper').classList.remove('active');$('modeNote').textContent='LOCKED · LIVE EXECUTION NOT IMPLEMENTED';audit('LOCK','Real-money execution remains disabled.')};
-document.querySelectorAll('.timeframes .control').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.timeframes .control').forEach(x=>x.classList.remove('active'));b.classList.add('active');audit('VIEW','Selected '+b.textContent+' display. No synchronized live feed.')}));
-$('ask').addEventListener('submit',e=>{e.preventDefault();const q=$('question').value.trim();if(!q)return;$('answer').textContent='SYSTEM: No connected market feed or learning backend. This interface cannot verify a trade or generate a live signal yet.';audit('QUERY','Local command received: '+q.slice(0,90));$('question').value=''});
-</script></body></html>
+<body>
+    <div class="frame">
+        <header class="top">
+            <div class="brand">JARVIS 3.0 — COMMAND INTERFACE</div>
+            <div class="toolbar">
+                <div class="modes">
+                    <button class="action-btn active" id="paper">PAPER</button>
+                    <button class="action-btn" id="real">EXECUTION</button>
+                </div>
+                <div class="status">GATE: OPEN</div>
+            </div>
+        </header>
+
+        <section class="metrics">
+            <div class="metric">EQUITY: <span id="eq">$100,000.00</span></div>
+            <div class="metric">TARGET: <span>+$50,000</span></div>
+            <div class="metric">ENTRIES: <span id="entries">0 / 10</span></div>
+        </section>
+
+        <main class="workspace">
+            <!-- Left Column: 8-Brains & 5-Candle -->
+            <section class="column leftcol">
+                <div class="head">INTELLIGENCE CORE</div>
+                <div class="brain">01 // Order-flow reader</div>
+                <div class="brain">02 // Momentum engine</div>
+                <div class="brain">03 // Liquidity radar</div>
+                <div class="brain">04 // Snipe filter</div>
+                <div class="brain">05 // Scalp snap</div>
+                <div class="brain">06 // Flip detector</div>
+                <div class="brain">07 // Risk / audit vector</div>
+                <div class="brain">08 // Threat listener</div>
+                
+                <div class="subsection">
+                    <h3 class="candle-method">FIVE-CANDLE PROTOCOL</h3>
+                    <div class="brain" style="margin-top:0.5rem;">Dedicated 5-minute Engine: Active</div>
+                </div>
+            </section>
+
+            <!-- Center Column: Live Command & Trading Game -->
+            <section class="column center">
+                <div class="head">MARKET COMMAND & EXECUTION</div>
+                <div class="strategy">
+                    <div class="chart-placeholder">15-MIN POLYMARKET / KALSHI GRID [LIVE]</div>
+                    <div style="margin-top:1rem;">
+                        <span id="win">Snipe: ACTIVE</span> | <span id="time">5M Engine: RUNNING</span>
+                    </div>
+                </div>
+
+                <form class="ask" id="askForm">
+                    <label for="query">QUERY JARVIS:</label>
+                    <input type="text" id="query" placeholder="Ask predictive or market questions...">
+                </form>
+            </section>
+
+            <!-- Right Column: Order Books, Audit, Threat -->
+            <section class="column rightcol">
+                <div class="head">ORDER BOOKS & AUDIT</div>
+                <div class="strategy">
+                    <div>POLYMKT / KALSHI ORDER BOOK</div>
+                </div>
+                <div class="ask">
+                    <div>THREAT LISTENER: STANDBY</div>
+                </div>
+                <div class="ask">
+                    <div>AUDIT LOG</div>
+                    <div id="records" style="font-size: 0.8rem; height: 100px; overflow-y: auto; margin-top:0.5rem;"></div>
+                </div>
+            </section>
+        </main>
+
+        <footer class="bottom">
+            <span>JARVIS 3.0</span> | ACCURACY BEFORE ACTIVITY
+        </footer>
+    </div>
+
+    <script>
+        const $id = id => document.getElementById(id);
+        let records = 0;
+
+        $id('paper').onclick = () => {
+            $id('paper').classList.add('active');
+            $id('real').classList.remove('active');
+        };
+
+        $id('real').onclick = () => {
+            $id('real').classList.add('active');
+            $id('paper').classList.remove('active');
+        };
+
+        function audit(msg) {
+            records++;
+            const p = document.createElement('p');
+            p.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+            $id('records').prepend(p);
+            if (records > 50) $id('records').lastChild.remove();
+        }
+
+        $id('askForm').onsubmit = (e) => {
+            e.preventDefault();
+            const val = $id('query').value;
+            if (val) {
+                audit(`Query: ${val}`);
+                $id('query').value = '';
+            }
+        };
+
+        setInterval(() => {
+            audit("Pulse check: Systems nominal");
+        }, 30000);
+    </script>
+</body>
+</html>

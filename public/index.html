@@ -9,6 +9,25 @@
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 20% -20%,#11233b 0,transparent 45%),var(--bg);color:#e9f4ff;font:13px ui-monospace,SFMono-Regular,Menlo,monospace;min-height:100vh}.shell{max-width:1800px;margin:auto;padding:14px;display:grid;gap:12px}.topbar,.panel,.position-strip{background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(16px);border-radius:14px}.topbar{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;gap:12px;flex-wrap:wrap}.brand{font-size:16px;letter-spacing:.12em;color:var(--cyan);font-weight:800}.sub{color:var(--muted);font-size:10px;margin-top:4px}.top-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.pill{padding:7px 10px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font-size:10px}.pill[data-tone=good]{color:var(--green);border-color:#42e6bd55}.pill[data-tone=warn]{color:#f7c66b}.pill[data-tone=bad]{color:var(--red);border-color:#ff648c66}.mode{color:var(--green);border-color:#42e6bd66}.workspace{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:12px;min-height:600px}.market{display:grid;grid-template-columns:minmax(0,1fr) 285px;grid-template-rows:minmax(370px,1fr) 210px;gap:12px;min-width:0}.panel{padding:13px;min-width:0;overflow:hidden}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.panel-title{font-size:11px;letter-spacing:.12em;color:var(--cyan);font-weight:700}.muted{color:var(--muted)}.chart-panel{grid-column:1;grid-row:1}.book-panel{grid-column:2;grid-row:1 / span 2}.heat-panel{grid-column:1;grid-row:2}.chart-meta{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:10px}.chart-wrap{height:calc(100% - 48px);min-height:280px;position:relative}canvas{width:100%;height:100%;display:block}.book-head,.book-row{display:grid;grid-template-columns:48px 1fr 1fr;gap:8px;padding:6px 4px;font-size:10px;border-bottom:1px solid #ffffff0b}.book-head{color:var(--muted)}.book-row.ask span:nth-child(2){color:var(--red)}.book-row.bid span:nth-child(2){color:var(--green)}.heat-rows{display:grid;gap:5px}.heat-row{display:grid;grid-template-columns:80px 1fr 38px;align-items:center;gap:9px;color:var(--muted);font-size:10px}.heat-bar{height:9px;background:#ffffff0b;border-radius:9px;overflow:hidden}.heat-bar i{display:block;height:100%;background:linear-gradient(90deg,#4c9fff,#a78bfa);border-radius:9px}.jarvis{display:flex;flex-direction:column;min-height:600px}.jarvis-title{color:var(--purple)}.context-card{padding:10px;border:1px solid var(--line);border-radius:10px;background:#ffffff05;margin-bottom:10px}.context-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.context-grid small{display:block;color:var(--muted);font-size:9px;margin-bottom:4px}.context-grid strong{font-size:12px}.jarvis-messages{flex:1;min-height:260px;max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:9px;padding:6px 1px}.jarvis-message{padding:10px;border-left:2px solid var(--purple);background:#ffffff06;border-radius:0 8px 8px 0;line-height:1.55;white-space:pre-wrap}.composer{display:flex;gap:8px;margin-top:10px}.composer input{flex:1;min-width:0;background:#07101c;border:1px solid var(--line);border-radius:8px;padding:11px;color:white;font:inherit}.composer button{background:#123047;border:1px solid #68deff66;color:var(--cyan);border-radius:8px;padding:0 14px;font:inherit;cursor:pointer}.position-strip{padding:13px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}.position-strip small{display:block;color:var(--muted);font-size:9px;margin-bottom:6px}.position-strip strong{font-size:12px}.risk{color:#f7c66b}.footnote{font-size:9px;color:var(--muted);line-height:1.5}.empty{color:var(--muted);font-size:10px;padding:10px 0}.section-tag{font-size:9px;color:var(--muted);letter-spacing:.1em}
 @media(max-width:1100px){.workspace{grid-template-columns:minmax(0,1fr)}.jarvis{min-height:430px}.market{grid-template-columns:minmax(0,1fr) 250px}.position-strip{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:700px){.shell{padding:8px}.market{grid-template-columns:minmax(0,1fr);grid-template-rows:390px auto auto}.chart-panel{grid-column:1;grid-row:1}.book-panel{grid-column:1;grid-row:2}.heat-panel{grid-column:1;grid-row:3}.position-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.topbar{align-items:flex-start}.brand{font-size:13px}.jarvis{min-height:420px}}
+
+.app-nav{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.nav-tab,.radar-toolbar button{background:#0b1b2a;border:1px solid var(--line);color:#b9d4e8;border-radius:8px;padding:8px 12px;font:inherit;font-size:10px;cursor:pointer}
+.nav-tab.active{color:var(--cyan);border-color:#68deff88;box-shadow:0 0 16px #68deff18}
+.control-label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:9px;letter-spacing:.08em}
+.control-label select{background:#07101c;color:#e9f4ff;border:1px solid var(--line);border-radius:7px;padding:7px;max-width:150px;font:inherit}
+#marketSelect{min-width:120px}
+.radar-heading,.radar-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.radar-toolbar{justify-content:flex-start;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--muted);font-size:9px}
+.radar-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.radar-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px;min-width:0}
+.radar-card-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;color:var(--cyan);font-weight:800}
+.radar-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.radar-metrics small{display:block;color:var(--muted);font-size:8px;margin-bottom:5px}
+.radar-metrics strong{font-size:11px;overflow-wrap:anywhere}
+.radar-card canvas{height:150px;margin-top:10px}
+.radar-stale{color:#f7c66b}.radar-fresh{color:var(--green)}
+@media(max-width:650px){.radar-grid{grid-template-columns:1fr}.radar-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.control-label{width:calc(50% - 8px);justify-content:space-between}}
+
 </style>
 </head>
 <body>
@@ -17,6 +36,17 @@
  <div><div class="brand">JARVIS <span style="color:#fff">ENTERPRISES</span> / 3.0</div><div class="sub">MARKET COMMAND · CONTEXT-AWARE INTELLIGENCE</div></div>
  <div class="top-actions"><span id="connectionStatus" class="pill" data-tone="warn">CONNECTING</span><span class="pill mode" id="modeIndicator">PAPER MODE</span><span class="pill">MARKET <b id="marketLabel">BTC</b></span><span class="pill">TF <b>5M</b></span></div>
 </header>
+
+<nav class="app-nav" aria-label="JARVIS sections">
+ <button type="button" class="nav-tab active" data-view="dashboardView">COMMAND</button>
+ <button type="button" class="nav-tab" data-view="radarView">RADAR</button>
+ <label class="control-label">MARKETS <select id="marketSelect" multiple size="1" aria-label="Select markets"><option selected>BTC</option><option>ETH</option><option>SOL</option><option>DOGE</option><option>BNB</option><option>HYPE</option><option>XRP</option></select></label>
+ <label class="control-label">TIMEFRAME <select id="timeframeSelect" aria-label="Select timeframe"><option>5m</option><option>15m</option></select></label>
+ <label class="control-label">RISK <select id="riskLevelSelect" aria-label="Select risk level"><option value="moderate" selected>MODERATE</option><option value="low">LOW</option><option value="high">HIGH</option></select></label>
+ <span id="riskControlStatus" class="section-tag">RISK PROFILE: SERVER VALIDATION REQUIRED</span>
+</nav>
+
+<section id="dashboardView">
 <main class="workspace">
  <section class="market">
   <article class="panel chart-panel">
@@ -49,8 +79,17 @@
 <section class="position-strip">
  <div><small>POSITION MARKET</small><strong id="stripMarket">—</strong></div><div><small>ENTRY PRICE</small><strong id="stripEntry">—</strong></div><div><small>MARK PRICE</small><strong id="stripMark">—</strong></div><div><small>UNREALIZED P&L</small><strong id="stripPnl">—</strong></div><div><small>STOP-LOSS</small><strong id="stripStop">—</strong></div><div><small>TAKE-PROFIT</small><strong id="stripTarget">—</strong></div><div><small>DRAWDOWN / RISK</small><strong id="stripDrawdown">—</strong></div>
 </section>
+</section>
+<section id="radarView" hidden>
+ <div class="radar-heading"><div><div class="panel-title">MULTI-ASSET RADAR</div><div class="sub">RSI · TRAMA · SOURCE TIMESTAMPS · STALE-FEED GUARDS</div></div><span id="radarStatus" class="pill" data-tone="warn">WAITING FOR RADAR FEED</span></div>
+ <div class="radar-toolbar"><button type="button" id="radarZoomIn">ZOOM IN</button><button type="button" id="radarZoomOut">ZOOM OUT</button><button type="button" id="radarPanLeft">PAN LEFT</button><button type="button" id="radarPanRight">PAN RIGHT</button><span id="radarWindowLabel">WINDOW: DEFAULT</span></div>
+ <div class="radar-grid" id="radarGrid"></div>
+ <p class="footnote">Radar values appear only when supplied by the connected market publisher. No synthetic RSI, TRAMA, candles or signal values are displayed.</p>
+</section>
 <p class="footnote">Accuracy before activity. Protection before profit. Evidence before confidence. Feed status and timestamps are shown only when supplied by connected services.</p>
 </div>
 <script src="/dashboard.js" defer></script>
 <script src="/strategy-queues.js" defer></script>
+<script src="/radar.js" defer></script>
+<script src="/market-controls.js" defer></script>
 </body></html>

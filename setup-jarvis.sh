@@ -316,6 +316,7 @@ fi
 if [[ -n "\${DATABASE_URL:-}" ]]; then
   node <<'NODE'
 const fs = require("node:fs");
+const path = require("node:path");
 const { Client } = require("pg");
 (async () => {
   const c = new Client({ connectionString: process.env.DATABASE_URL,
@@ -325,16 +326,18 @@ const { Client } = require("pg");
     await c.connect();
     await c.query("SELECT pg_advisory_lock(731904221)");
     await c.query("CREATE TABLE IF NOT EXISTS schema_migrations(version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
-    const version = "001_jarvis_core";
-    const exists = await c.query("SELECT 1 FROM schema_migrations WHERE version=$1", [version]);
-    if (exists.rowCount) console.log("Migration already recorded; skipped.");
-    else {
+    const dir = "database/migrations";
+    const migrations = fs.readdirSync(dir).filter(f => /^\\d+_[a-z0-9_-]+\\.sql$/i.test(f)).sort();
+    for (const file of migrations) {
+      const version = path.basename(file, ".sql");
+      const exists = await c.query("SELECT 1 FROM schema_migrations WHERE version=$1", [version]);
+      if (exists.rowCount) { console.log("Migration already recorded; skipped:", version); continue; }
       await c.query("BEGIN");
       try {
-        await c.query(fs.readFileSync("database/migrations/001_jarvis_core.sql", "utf8"));
+        await c.query(fs.readFileSync(path.join(dir, file), "utf8"));
         await c.query("INSERT INTO schema_migrations(version) VALUES($1) ON CONFLICT DO NOTHING", [version]);
         await c.query("COMMIT");
-        console.log("Migration applied.");
+        console.log("Migration applied:", version);
       } catch (e) { await c.query("ROLLBACK"); throw e; }
     }
     await c.query("SELECT pg_advisory_unlock(731904221)");

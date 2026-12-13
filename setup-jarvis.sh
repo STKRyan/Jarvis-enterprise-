@@ -121,7 +121,28 @@ END $$;
 DROP TRIGGER IF EXISTS ledger_balance_check ON ledger_entries;
 CREATE CONSTRAINT TRIGGER ledger_balance_check AFTER INSERT OR UPDATE ON ledger_entries
 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION jarvis_check_ledger_balance();
-CREATE OR REPLACE FUNCTION jarvis_immutable_row() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION jarvis_validate_ledger_posting() RETURNS TRIGGER LANGUAGE plpgsql AS $
+DECLARE entry_count INTEGER;
+DECLARE unbalanced_count INTEGER;
+BEGIN
+ IF NEW.status = 'posted' AND OLD.status IS DISTINCT FROM 'posted' THEN
+  SELECT COUNT(*) INTO entry_count FROM ledger_entries WHERE transaction_id=NEW.id;
+  SELECT COUNT(*) INTO unbalanced_count FROM (
+   SELECT currency FROM ledger_entries WHERE transaction_id=NEW.id GROUP BY currency
+   HAVING SUM(debit)<>SUM(credit) OR COUNT(*)<2
+  ) b;
+  IF entry_count<2 OR unbalanced_count>0 THEN
+   RAISE EXCEPTION 'Cannot post unbalanced ledger transaction %',NEW.id;
+  END IF;
+ END IF;
+ RETURN NEW;
+END $;
+DROP TRIGGER IF EXISTS ledger_posting_balance_check ON ledger_transactions;
+CREATE TRIGGER ledger_posting_balance_check
+BEFORE UPDATE OF status ON ledger_transactions
+FOR EACH ROW EXECUTE FUNCTION jarvis_validate_ledger_posting();
+
+CREATE OR REPLACE FUNCTION jarvis_immutable_row() RETURNS TRIGGER LANGUAGE plpgsql AS $
 BEGIN RAISE EXCEPTION 'Append-only record: create a compensating/reversal record'; END $$;
 DROP TRIGGER IF EXISTS ledger_entries_immutable ON ledger_entries;
 CREATE TRIGGER ledger_entries_immutable BEFORE UPDATE OR DELETE ON ledger_entries

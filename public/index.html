@@ -1,268 +1,95 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-market-ws="">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>JARVIS 3.0 — Command Interface</title>
-    <style>
-        :root {
-            --bg: #03060b;
-            --glass: rgba(8, 15, 26, 0.48);
-            --line: rgba(104, 222, 255, 0.16);
-            --neon-blue: #68deff;
-            --neon-purple: #9d4edd;
-        }
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#050a12">
+<title>JARVIS ENTERPRISES 3.0 — Market Command</title>
+<style>
+:root{color-scheme:dark;--bg:#050a12;--panel:rgba(10,19,32,.82);--line:rgba(104,222,255,.16);--cyan:#68deff;--purple:#a78bfa;--green:#42e6bd;--red:#ff648c;--muted:#8da2b8}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 20% -20%,#11233b 0,transparent 45%),var(--bg);color:#e9f4ff;font:13px ui-monospace,SFMono-Regular,Menlo,monospace;min-height:100vh}.shell{max-width:1800px;margin:auto;padding:14px;display:grid;gap:12px}.topbar,.panel,.position-strip{background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(16px);border-radius:14px}.topbar{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;gap:12px;flex-wrap:wrap}.brand{font-size:16px;letter-spacing:.12em;color:var(--cyan);font-weight:800}.sub{color:var(--muted);font-size:10px;margin-top:4px}.top-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.pill{padding:7px 10px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font-size:10px}.pill[data-tone=good]{color:var(--green);border-color:#42e6bd55}.pill[data-tone=warn]{color:#f7c66b}.pill[data-tone=bad]{color:var(--red);border-color:#ff648c66}.mode{color:var(--green);border-color:#42e6bd66}.workspace{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:12px;min-height:600px}.market{display:grid;grid-template-columns:minmax(0,1fr) 285px;grid-template-rows:minmax(370px,1fr) 210px;gap:12px;min-width:0}.panel{padding:13px;min-width:0;overflow:hidden}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.panel-title{font-size:11px;letter-spacing:.12em;color:var(--cyan);font-weight:700}.muted{color:var(--muted)}.chart-panel{grid-column:1;grid-row:1}.book-panel{grid-column:2;grid-row:1 / span 2}.heat-panel{grid-column:1;grid-row:2}.chart-meta{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:10px}.chart-wrap{height:calc(100% - 48px);min-height:280px;position:relative}canvas{width:100%;height:100%;display:block}.book-head,.book-row{display:grid;grid-template-columns:48px 1fr 1fr;gap:8px;padding:6px 4px;font-size:10px;border-bottom:1px solid #ffffff0b}.book-head{color:var(--muted)}.book-row.ask span:nth-child(2){color:var(--red)}.book-row.bid span:nth-child(2){color:var(--green)}.heat-rows{display:grid;gap:5px}.heat-row{display:grid;grid-template-columns:80px 1fr 38px;align-items:center;gap:9px;color:var(--muted);font-size:10px}.heat-bar{height:9px;background:#ffffff0b;border-radius:9px;overflow:hidden}.heat-bar i{display:block;height:100%;background:linear-gradient(90deg,#4c9fff,#a78bfa);border-radius:9px}.jarvis{display:flex;flex-direction:column;min-height:600px}.jarvis-title{color:var(--purple)}.context-card{padding:10px;border:1px solid var(--line);border-radius:10px;background:#ffffff05;margin-bottom:10px}.context-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.context-grid small{display:block;color:var(--muted);font-size:9px;margin-bottom:4px}.context-grid strong{font-size:12px}.jarvis-messages{flex:1;min-height:260px;max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:9px;padding:6px 1px}.jarvis-message{padding:10px;border-left:2px solid var(--purple);background:#ffffff06;border-radius:0 8px 8px 0;line-height:1.55;white-space:pre-wrap}.composer{display:flex;gap:8px;margin-top:10px}.composer input{flex:1;min-width:0;background:#07101c;border:1px solid var(--line);border-radius:8px;padding:11px;color:white;font:inherit}.composer button{background:#123047;border:1px solid #68deff66;color:var(--cyan);border-radius:8px;padding:0 14px;font:inherit;cursor:pointer}.position-strip{padding:13px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}.position-strip small{display:block;color:var(--muted);font-size:9px;margin-bottom:6px}.position-strip strong{font-size:12px}.risk{color:#f7c66b}.footnote{font-size:9px;color:var(--muted);line-height:1.5}.empty{color:var(--muted);font-size:10px;padding:10px 0}.section-tag{font-size:9px;color:var(--muted);letter-spacing:.1em}
+@media(max-width:1100px){.workspace{grid-template-columns:minmax(0,1fr)}.jarvis{min-height:430px}.market{grid-template-columns:minmax(0,1fr) 250px}.position-strip{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:700px){.shell{padding:8px}.market{grid-template-columns:minmax(0,1fr);grid-template-rows:390px auto auto}.chart-panel{grid-column:1;grid-row:1}.book-panel{grid-column:1;grid-row:2}.heat-panel{grid-column:1;grid-row:3}.position-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.topbar{align-items:flex-start}.brand{font-size:13px}.jarvis{min-height:420px}}
 
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-            color: #ffffff;
-            font-family: monospace;
-        }
+.app-nav{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.nav-tab,.radar-toolbar button{background:#0b1b2a;border:1px solid var(--line);color:#b9d4e8;border-radius:8px;padding:8px 12px;font:inherit;font-size:10px;cursor:pointer}
+.nav-tab.active{color:var(--cyan);border-color:#68deff88;box-shadow:0 0 16px #68deff18}
+.control-label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:9px;letter-spacing:.08em}
+.control-label select{background:#07101c;color:#e9f4ff;border:1px solid var(--line);border-radius:7px;padding:7px;max-width:150px;font:inherit}
+.market-picker{position:relative;color:var(--muted);font-size:9px;letter-spacing:.08em}.market-picker summary{cursor:pointer;border:1px solid var(--line);border-radius:7px;padding:8px 10px;list-style:none}.market-picker summary b{color:var(--cyan);margin-left:5px}.market-options{position:absolute;z-index:5;top:36px;left:0;display:grid;grid-template-columns:repeat(2,1fr);gap:8px;padding:12px;min-width:180px;background:#091522;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px #0009}.market-options label{display:flex;gap:6px;align-items:center;color:#dceeff}.market-options input{accent-color:#68deff}
+.radar-heading,.radar-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.radar-toolbar{justify-content:flex-start;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--muted);font-size:9px}
+.radar-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.radar-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px;min-width:0}
+.radar-card-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;color:var(--cyan);font-weight:800}
+.radar-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.radar-metrics small{display:block;color:var(--muted);font-size:8px;margin-bottom:5px}
+.radar-metrics strong{font-size:11px;overflow-wrap:anywhere}
+.radar-card canvas{height:150px;margin-top:10px}
+.radar-stale{color:#f7c66b}.radar-fresh{color:var(--green)}
+@media(max-width:650px){.radar-grid{grid-template-columns:1fr}.radar-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.control-label{width:calc(50% - 8px);justify-content:space-between}}
 
-        html, body {
-            height: 100%;
-            background: var(--bg);
-            overflow-x: hidden;
-        }
-
-        .frame {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 1rem;
-            height: 100vh;
-            overflow: hidden;
-        }
-
-        header.top {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 1rem;
-            border-bottom: 1px solid var(--line);
-        }
-
-        .brand {
-            font-size: 1.5rem;
-            font-weight: bold;
-            color: var(--neon-blue);
-        }
-
-        .toolbar {
-            display: flex;
-            gap: 1rem;
-        }
-
-        .mode, .action-btn {
-            background: var(--glass);
-            border: 1px solid var(--line);
-            padding: 0.5rem 1rem;
-            cursor: pointer;
-        }
-
-        .action-btn.active {
-            border-color: var(--neon-blue);
-            color: var(--neon-blue);
-        }
-
-        .metrics {
-            display: flex;
-            justify-content: space-around;
-            padding: 0.5rem;
-            border-bottom: 1px solid var(--line);
-            background: rgba(0, 0, 0, 0.5);
-            font-size: 0.9rem;
-        }
-
-        .metric {
-            color: #aaa;
-        }
-
-        .metric span {
-            color: #fff;
-            font-weight: bold;
-        }
-
-        .workspace {
-            display: flex;
-            padding: 1rem;
-            flex-direction: column;
-            gap: 1rem;
-            overflow: auto;
-        }
-
-        @media (max-width: 1000px) {
-            .workspace {
-                flex-direction: column;
-                overflowY: auto;
-            }
-        }
-
-        .column.leftcol {
-            flex: 2;
-        }
-
-        .column.centercol {
-            flex: 2;
-        }
-
-        .column.rightcol {
-            flex: 1;
-        }
-
-        .head {
-            border-bottom: 1px solid var(--line);
-            padding: 1rem;
-            font-weight: bold;
-            color: var(--neon-blue);
-        }
-
-        .brain, .strategy, .ask {
-            border: 1px solid var(--line);
-            padding: 1rem;
-            margin-top: 1rem;
-            background: rgba(8, 15, 26, 0.3);
-        }
-
-        .candle-method {
-            color: var(--neon-purple);
-        }
-
-        /* Center Column: Live Command & Trading Game */
-        .market-header {
-            padding: 1rem;
-            border-bottom: 1px solid var(--line);
-        }
-
-        input {
-            width: 100%;
-            background: var(--glass);
-            border: 1px solid var(--line);
-            padding: 1rem;
-            color: #fff;
-            margin-top: 0.5rem;
-        }
-
-        /* Right Column: Order Books, Audit, Threat */
-        .record-box {
-            font-size: 0.8rem;
-            height: 100px;
-            overflow-y: scroll;
-            border: 1px solid var(--line);
-            padding: 0.5rem;
-            margin-top: 0.5rem;
-        }
-
-        .audit-p {
-            border-bottom: 1px solid #1a2332;
-            padding: 0.2rem 0;
-        }
-    </style>
+</style>
 </head>
 <body>
-    <div class="frame">
-        <div class="column leftcol">
-            <header class="top">
-                <div class="brand">JARVIS 3.0 — COMMAND INTERFACE</div>
-                <div class="toolbar">
-                    <button class="action-btn active" id="paper">PAPER</button>
-                    <button class="action-btn" id="real">EXECUTION</button>
-                </div>
-            </header>
+<div class="shell">
+<header class="topbar">
+ <div><div class="brand">JARVIS <span style="color:#fff">ENTERPRISES</span> / 3.0</div><div class="sub">MARKET COMMAND · CONTEXT-AWARE INTELLIGENCE</div></div>
+ <div class="top-actions"><span id="connectionStatus" class="pill" data-tone="warn">CONNECTING</span><span class="pill mode" id="modeIndicator">PAPER MODE</span><span class="pill">MARKET <b id="marketLabel">BTC</b></span><span class="pill">TF <b>5M</b></span></div>
+</header>
 
-            <div class="metrics">
-                <div class="metric">EQUITY: <span>$100,000.00</span></div>
-                <div class="metric">TARGET: <span>+$50,000</span></div>
-                <div class="metric">ENTRIES: <span>0 / 10</span></div>
-            </div>
+<nav class="app-nav" aria-label="JARVIS sections">
+ <button type="button" class="nav-tab active" data-view="dashboardView">COMMAND</button>
+ <button type="button" class="nav-tab" data-view="radarView">RADAR</button>
+ <details class="market-picker"><summary>MARKETS <b id="marketSummary">BTC</b></summary><div class="market-options"><label><input type="checkbox" name="market" value="BTC" checked>BTC</label><label><input type="checkbox" name="market" value="ETH">ETH</label><label><input type="checkbox" name="market" value="SOL">SOL</label><label><input type="checkbox" name="market" value="DOGE">DOGE</label><label><input type="checkbox" name="market" value="BNB">BNB</label><label><input type="checkbox" name="market" value="HYPE">HYPE</label><label><input type="checkbox" name="market" value="XRP">XRP</label></div></details>
+ <label class="control-label">TIMEFRAME <select id="timeframeSelect" aria-label="Select timeframe"><option>5m</option><option>15m</option></select></label>
+ <label class="control-label">RISK <select id="riskLevelSelect" aria-label="Select risk level"><option value="moderate" selected>MODERATE</option><option value="low">LOW</option><option value="high">HIGH</option></select></label>
+ <span id="riskControlStatus" class="section-tag">RISK PROFILE: SERVER VALIDATION REQUIRED</span>
+</nav>
 
-            <div class="workspace">
-                <div class="section">
-                    <div class="head">INTELLIGENCE CORE</div>
-                    <div class="brain">01 // Order-flow reader</div>
-                    <div class="brain">02 // Momentum engine</div>
-                    <div class="brain">03 // Liquidity radar</div>
-                    <div class="brain">04 // Snipe filter</div>
-                    <div class="brain">05 // Scalp snap</div>
-                    <div class="brain">06 // Flip detector</div>
-                </div>
-            </div>
-        </div>
-
-        <div class="column centercol">
-            <div class="market-header">
-                <div class="brand">MARKET COMMAND & EXECUTION</div>
-                <div style="color: var(--neon-purple); margin-top: 0.5rem;">
-                    15-MIN POLYMARKET / KALSHI GRID [LIVE]
-                </div>
-                <div>Snipe: ACTIVE | 5M Engine: RUNNING</div>
-            </div>
-
-            <form id="askForm">
-                <label for="query">QUERY JARVIS:</label>
-                <input type="text" id="query" placeholder="Ask predictive or market questions...">
-            </form>
-
-            <div style="margin-top: 2rem; padding: 1rem; border: 1px solid var(--line);">
-                <div class="head">FIVE-CANDLE PROTOCOL</div>
-                <div style="color: var(--neon-purple); margin-top: 0.5rem;">
-                    Dedicated 5-minute Engine: Active
-                </div>
-            </div>
-        </div>
-
-        <div class="column rightcol">
-            <div class="head">ORDER BOOKS & AUDIT</div>
-            <div class="ask">
-                <div>POLYMXT / KALSHI ORDER BOOK</div>
-            </div>
-
-            <div class="ask">
-                <div class="candle-method">THREAT LISTENER: STANDBY</div>
-            </div>
-
-            <div class="ask">
-                <div>AUDIT LOG</div>
-                <div id="recordBox" class="record-box"></div>
-            </div>
-        </div>
-    </div>
-
-    <script>
-        const id = (id) => document.getElementById(id);
-        
-        id('paper').onclick = () => {
-            id('paper').classList.add('active');
-            id('real').classList.remove('active');
-        };
-
-        id('real').onclick = () => {
-            id('real').classList.add('active');
-            id('paper').classList.remove('active');
-        };
-
-        function addLog(msg) {
-            const p = document.createElement('p');
-            p.className = 'audit-p';
-            p.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
-            const box = id('recordBox');
-            box.prepend(p);
-            if (box.children.length > 50) box.lastChild.remove();
-        }
-
-        id('askForm').onsubmit = (e) => {
-            e.preventDefault();
-            const val = id('query').value;
-            if (val) {
-                addLog(`Query: ${val}`);
-                id('query').value = '';
-            }
-        };
-
-        setInterval(() => {
-            addLog("Pulse check: Systems nominal");
-        }, 30000);
-    </script>
-</body>
-</html>
+<section id="dashboardView">
+<main class="workspace">
+ <section class="market">
+  <article class="panel chart-panel">
+   <div class="panel-head"><div><div class="panel-title">PRICE ACTION / POSITION OVERLAYS</div><div class="chart-meta"><span>FEED <b id="feedTimestamp">—</b></span><span>ENTRY <b id="chartEntry">—</b></span><span>STOP <b id="chartStop">—</b></span><span>TP <b id="chartTarget">—</b></span></div></div><span class="section-tag">LIVE CANDLES</span></div>
+   <div class="chart-wrap"><canvas id="priceChart" aria-label="Market candlestick chart with entry, stop loss and take profit overlays"></canvas></div>
+  </article>
+  <article class="panel book-panel">
+   <div class="panel-head"><div class="panel-title">ORDER BOOK / DEPTH</div><span id="bookTimestamp" class="section-tag">WAITING</span></div>
+   <div class="book-head"><span>SIDE</span><span>PRICE</span><span>SIZE</span></div>
+   <div id="orderbookRows" class="empty">Waiting for order-book feed…</div>
+   <p class="footnote">Depth is informational. Stale or missing data is never treated as executable liquidity.</p>
+  </article>
+  <article class="panel heat-panel">
+   <div class="panel-head"><div class="panel-title">LIQUIDITY HEAT MAP</div><span id="heatTimestamp" class="section-tag">WAITING</span></div>
+   <div id="heatmapRows" class="heat-rows"><div class="empty">Waiting for liquidity levels…</div></div>
+  </article>
+ </section>
+ <aside class="panel jarvis">
+  <div class="panel-head"><div><div class="panel-title jarvis-title">JARVIS / PRIVATE ADVISOR</div><div class="sub">POSITION-AWARE · EVIDENCE FIRST</div></div><span class="section-tag">DOCKED</span></div>
+  <div class="context-card">
+   <div class="panel-head"><span class="panel-title">ACTIVE POSITION</span><span id="positionState" class="section-tag">NO VERIFIED POSITION</span></div>
+   <div class="context-grid"><div><small>MARKET</small><strong id="positionMarket">—</strong></div><div><small>MARK</small><strong id="positionMark">—</strong></div><div><small>ENTRY</small><strong id="positionEntry">—</strong></div><div><small>UNREALIZED P&L</small><strong id="positionPnl">—</strong></div></div>
+  </div>
+  <div class="context-card"><div class="panel-title">RISK GUARD</div><strong id="drawdownState" class="risk">AWAITING RISK STATE</strong><div id="riskMessage" class="footnote">No drawdown state has been received.</div></div>
+  <div id="jarvisMessages" class="jarvis-messages"><div class="jarvis-message">JARVIS: I will use verified position and market context when the authenticated services are connected. I will identify stale data rather than guess.</div></div>
+  <form id="chatForm" class="composer"><input id="chatInput" autocomplete="off" placeholder="Ask Jarvis about your position…" aria-label="Message Jarvis"><button type="submit">SEND</button></form>
+  <p class="footnote">Advisory only. This dashboard does not submit orders. Paper trading is the default; real-money execution is disabled.</p>
+ </aside>
+</main>
+<section class="position-strip">
+ <div><small>POSITION MARKET</small><strong id="stripMarket">—</strong></div><div><small>ENTRY PRICE</small><strong id="stripEntry">—</strong></div><div><small>MARK PRICE</small><strong id="stripMark">—</strong></div><div><small>UNREALIZED P&L</small><strong id="stripPnl">—</strong></div><div><small>STOP-LOSS</small><strong id="stripStop">—</strong></div><div><small>TAKE-PROFIT</small><strong id="stripTarget">—</strong></div><div><small>DRAWDOWN / RISK</small><strong id="stripDrawdown">—</strong></div>
+</section>
+</section>
+<section id="radarView" hidden>
+ <div class="radar-heading"><div><div class="panel-title">MULTI-ASSET RADAR</div><div class="sub">RSI · TRAMA · SOURCE TIMESTAMPS · STALE-FEED GUARDS</div></div><span id="radarStatus" class="pill" data-tone="warn">WAITING FOR RADAR FEED</span></div>
+ <div class="radar-toolbar"><button type="button" id="radarZoomIn">ZOOM IN</button><button type="button" id="radarZoomOut">ZOOM OUT</button><button type="button" id="radarPanLeft">PAN LEFT</button><button type="button" id="radarPanRight">PAN RIGHT</button><span id="radarWindowLabel">WINDOW: DEFAULT</span></div>
+ <div class="radar-grid" id="radarGrid"></div>
+ <p class="footnote">Radar values appear only when supplied by the connected market publisher. No synthetic RSI, TRAMA, candles or signal values are displayed.</p>
+</section>
+<p class="footnote">Accuracy before activity. Protection before profit. Evidence before confidence. Feed status and timestamps are shown only when supplied by connected services.</p>
+</div>
+<script src="/dashboard.js" defer></script>
+<script src="/strategy-queues.js" defer></script>
+<script src="/radar.js" defer></script>
+<script src="/market-controls.js" defer></script>
+</body></html>

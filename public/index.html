@@ -1,268 +1,56 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>JARVIS 3.0 — Command Interface</title>
-    <style>
-        :root {
-            --bg: #03060b;
-            --glass: rgba(8, 15, 26, 0.48);
-            --line: rgba(104, 222, 255, 0.16);
-            --neon-blue: #68deff;
-            --neon-purple: #9d4edd;
-        }
-
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-            color: #ffffff;
-            font-family: monospace;
-        }
-
-        html, body {
-            height: 100%;
-            background: var(--bg);
-            overflow-x: hidden;
-        }
-
-        .frame {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 1rem;
-            height: 100vh;
-            overflow: hidden;
-        }
-
-        header.top {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 1rem;
-            border-bottom: 1px solid var(--line);
-        }
-
-        .brand {
-            font-size: 1.5rem;
-            font-weight: bold;
-            color: var(--neon-blue);
-        }
-
-        .toolbar {
-            display: flex;
-            gap: 1rem;
-        }
-
-        .mode, .action-btn {
-            background: var(--glass);
-            border: 1px solid var(--line);
-            padding: 0.5rem 1rem;
-            cursor: pointer;
-        }
-
-        .action-btn.active {
-            border-color: var(--neon-blue);
-            color: var(--neon-blue);
-        }
-
-        .metrics {
-            display: flex;
-            justify-content: space-around;
-            padding: 0.5rem;
-            border-bottom: 1px solid var(--line);
-            background: rgba(0, 0, 0, 0.5);
-            font-size: 0.9rem;
-        }
-
-        .metric {
-            color: #aaa;
-        }
-
-        .metric span {
-            color: #fff;
-            font-weight: bold;
-        }
-
-        .workspace {
-            display: flex;
-            padding: 1rem;
-            flex-direction: column;
-            gap: 1rem;
-            overflow: auto;
-        }
-
-        @media (max-width: 1000px) {
-            .workspace {
-                flex-direction: column;
-                overflowY: auto;
-            }
-        }
-
-        .column.leftcol {
-            flex: 2;
-        }
-
-        .column.centercol {
-            flex: 2;
-        }
-
-        .column.rightcol {
-            flex: 1;
-        }
-
-        .head {
-            border-bottom: 1px solid var(--line);
-            padding: 1rem;
-            font-weight: bold;
-            color: var(--neon-blue);
-        }
-
-        .brain, .strategy, .ask {
-            border: 1px solid var(--line);
-            padding: 1rem;
-            margin-top: 1rem;
-            background: rgba(8, 15, 26, 0.3);
-        }
-
-        .candle-method {
-            color: var(--neon-purple);
-        }
-
-        /* Center Column: Live Command & Trading Game */
-        .market-header {
-            padding: 1rem;
-            border-bottom: 1px solid var(--line);
-        }
-
-        input {
-            width: 100%;
-            background: var(--glass);
-            border: 1px solid var(--line);
-            padding: 1rem;
-            color: #fff;
-            margin-top: 0.5rem;
-        }
-
-        /* Right Column: Order Books, Audit, Threat */
-        .record-box {
-            font-size: 0.8rem;
-            height: 100px;
-            overflow-y: scroll;
-            border: 1px solid var(--line);
-            padding: 0.5rem;
-            margin-top: 0.5rem;
-        }
-
-        .audit-p {
-            border-bottom: 1px solid #1a2332;
-            padding: 0.2rem 0;
-        }
-    </style>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#050609"><title>JARVIS 3.0 — Intelligence Command</title>
+<style>
+:root{color-scheme:dark;--bg:#050609;--glass:rgba(13,16,25,.76);--line:rgba(111,211,255,.22);--cyan:#72e4ff;--violet:#a88bff;--green:#50f0a0;--red:#ff536d;--muted:#8793a7}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:#f4f7ff;font:13px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace}body{overflow-x:hidden}
+.ambient{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:0;background:radial-gradient(ellipse at 50% 45%,#151126 0,transparent 48%),linear-gradient(115deg,rgba(255,49,72,.09),transparent 35%,rgba(92,185,255,.1))}
+.ambient:before,.ambient:after{content:"";position:absolute;inset:-30%;background:repeating-linear-gradient(115deg,transparent 0 70px,rgba(255,87,50,.045) 72px,transparent 74px);animation:hellflow 18s linear infinite}
+.ambient:after{background:repeating-conic-gradient(from 0deg at 50% 50%,transparent 0 12deg,rgba(154,206,255,.07) 13deg,transparent 15deg);animation:rays 38s linear infinite;mask-image:radial-gradient(ellipse,black,transparent 68%)}
+@keyframes hellflow{to{transform:translateY(90px)}}@keyframes rays{to{transform:rotate(360deg)}}
+.fall{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0;color:rgba(247,173,55,.19);font-size:22px}
+.coin{position:absolute;top:-10vh;animation:fall linear infinite}.coin:nth-child(1){left:8%;animation-duration:14s}.coin:nth-child(2){left:22%;animation-duration:19s;animation-delay:-8s}.coin:nth-child(3){left:39%;animation-duration:16s;animation-delay:-4s}.coin:nth-child(4){left:61%;animation-duration:21s;animation-delay:-12s}.coin:nth-child(5){left:78%;animation-duration:15s;animation-delay:-6s}.coin:nth-child(6){left:92%;animation-duration:18s;animation-delay:-10s}@keyframes fall{to{transform:translateY(120vh) rotate(420deg)}}
+.shell{position:relative;z-index:1;max-width:1800px;margin:auto;padding:16px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 16px;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(18px);box-shadow:0 0 30px #52dfff0b;border-radius:14px}
+.brand{font-size:17px;letter-spacing:.16em;color:var(--cyan);font-weight:900}.sub{color:var(--muted);font-size:10px;letter-spacing:.13em}.status{color:var(--green)}button,input,select{font:inherit;color:inherit;background:#0b111b;border:1px solid var(--line);border-radius:7px;padding:8px}button{cursor:pointer}button:hover{border-color:var(--cyan);box-shadow:0 0 12px #72e4ff22}.pill{border:1px solid var(--line);border-radius:99px;padding:5px 10px;color:var(--muted)}.grid{display:grid;grid-template-columns:minmax(230px,1fr) minmax(360px,1.6fr) minmax(250px,1fr);gap:12px;margin-top:12px}.panel{border:1px solid var(--line);border-radius:13px;background:var(--glass);backdrop-filter:blur(14px);padding:14px;min-width:0;box-shadow:inset 0 1px #ffffff08,0 10px 35px #0008}.heading{color:var(--cyan);font-weight:800;letter-spacing:.12em;font-size:11px;margin-bottom:12px}.brainlist{display:grid;gap:7px}.brain{display:flex;justify-content:space-between;gap:8px;padding:9px;border:1px solid #ffffff12;border-radius:8px;background:#070b12}.brain small{color:var(--muted)}.centerpiece{text-align:center;position:relative;min-height:260px;display:grid;place-items:center;overflow:hidden;border:1px solid #a88bff33;border-radius:12px;background:radial-gradient(ellipse at center,#35204499,transparent 62%),linear-gradient(90deg,#4a101e22,#0b0b14,#102d4922)}.centerpiece:before{content:"";position:absolute;inset:0;background:repeating-conic-gradient(from 0deg,transparent 0 10deg,#b7d9ff0c 11deg,transparent 13deg);mask-image:radial-gradient(ellipse,black,transparent 70%);animation:rays 50s linear infinite}.whale{position:absolute;left:5%;top:22%;font-size:64px;opacity:.32;filter:drop-shadow(0 0 18px #58cfff)}.demon{position:absolute;left:12px;bottom:14px;color:#ff6b60;text-shadow:0 0 18px #ff271d;font-size:12px}.angel{position:absolute;right:12px;bottom:14px;color:#bdeaff;text-shadow:0 0 18px #70cfff;font-size:12px}.goat{position:relative;font-size:76px;filter:drop-shadow(0 0 18px #d9bd76);animation:float 4s ease-in-out infinite}.crown{font-size:34px;position:absolute;top:15px;left:50%;transform:translateX(-50%);filter:drop-shadow(0 0 12px #ffe28b)}@keyframes float{50%{transform:translateY(-7px)}}.hero-title{position:relative;color:#f3d58b;font-size:12px;letter-spacing:.22em}.calls{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}.call{padding:12px;border-radius:9px;border:1px solid #ffffff18;background:#080c14}.call.demoncall{border-color:#ff536d66;color:var(--red)}.call.good{border-color:#50f0a066;color:var(--green)}.call strong{display:block;font-size:18px}.meter{height:6px;border-radius:9px;background:#202838;margin-top:8px;overflow:hidden}.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--violet),var(--cyan))}.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0}.muted{color:var(--muted)}.toggles{display:grid;grid-template-columns:1fr 1fr;gap:7px}.toggle{display:flex;align-items:center;gap:7px;padding:7px;border:1px solid #ffffff12;border-radius:7px;color:#d7e1f1}.toggle input{accent-color:#70e4ff}.assetgrid{display:flex;flex-wrap:wrap;gap:6px}.assetgrid label{border:1px solid #ffffff18;padding:6px 8px;border-radius:7px}.assetgrid input{accent-color:#70e4ff}.scroll{max-height:245px;overflow:auto}.table{width:100%;border-collapse:collapse;font-size:11px}.table td,.table th{text-align:left;padding:8px 5px;border-bottom:1px solid #ffffff12}.table th{color:var(--muted)}.green{color:var(--green)}.red{color:var(--red)}.gold{color:#f3d58b}.footer{padding:14px;text-align:center;color:var(--muted);font-size:10px}.wide{grid-column:1/-1}.notice{border-left:3px solid var(--violet);padding:8px 10px;background:#a88bff0c;color:#c8c5db;font-size:11px}
+@media(max-width:1050px){.grid{grid-template-columns:1fr 1fr}.grid .centercol{grid-column:1/-1}.rightcol{grid-column:1/-1}}@media(max-width:650px){.shell{padding:8px}.grid{grid-template-columns:1fr}.grid .centercol,.rightcol{grid-column:auto}.top{align-items:flex-start;flex-direction:column}.brand{font-size:14px}.centerpiece{min-height:220px}.calls{grid-template-columns:1fr 1fr}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;scroll-behavior:auto!important}}
+</style>
 </head>
 <body>
-    <div class="frame">
-        <div class="column leftcol">
-            <header class="top">
-                <div class="brand">JARVIS 3.0 — COMMAND INTERFACE</div>
-                <div class="toolbar">
-                    <button class="action-btn active" id="paper">PAPER</button>
-                    <button class="action-btn" id="real">EXECUTION</button>
-                </div>
-            </header>
-
-            <div class="metrics">
-                <div class="metric">EQUITY: <span>$100,000.00</span></div>
-                <div class="metric">TARGET: <span>+$50,000</span></div>
-                <div class="metric">ENTRIES: <span>0 / 10</span></div>
-            </div>
-
-            <div class="workspace">
-                <div class="section">
-                    <div class="head">INTELLIGENCE CORE</div>
-                    <div class="brain">01 // Order-flow reader</div>
-                    <div class="brain">02 // Momentum engine</div>
-                    <div class="brain">03 // Liquidity radar</div>
-                    <div class="brain">04 // Snipe filter</div>
-                    <div class="brain">05 // Scalp snap</div>
-                    <div class="brain">06 // Flip detector</div>
-                </div>
-            </div>
-        </div>
-
-        <div class="column centercol">
-            <div class="market-header">
-                <div class="brand">MARKET COMMAND & EXECUTION</div>
-                <div style="color: var(--neon-purple); margin-top: 0.5rem;">
-                    15-MIN POLYMARKET / KALSHI GRID [LIVE]
-                </div>
-                <div>Snipe: ACTIVE | 5M Engine: RUNNING</div>
-            </div>
-
-            <form id="askForm">
-                <label for="query">QUERY JARVIS:</label>
-                <input type="text" id="query" placeholder="Ask predictive or market questions...">
-            </form>
-
-            <div style="margin-top: 2rem; padding: 1rem; border: 1px solid var(--line);">
-                <div class="head">FIVE-CANDLE PROTOCOL</div>
-                <div style="color: var(--neon-purple); margin-top: 0.5rem;">
-                    Dedicated 5-minute Engine: Active
-                </div>
-            </div>
-        </div>
-
-        <div class="column rightcol">
-            <div class="head">ORDER BOOKS & AUDIT</div>
-            <div class="ask">
-                <div>POLYMXT / KALSHI ORDER BOOK</div>
-            </div>
-
-            <div class="ask">
-                <div class="candle-method">THREAT LISTENER: STANDBY</div>
-            </div>
-
-            <div class="ask">
-                <div>AUDIT LOG</div>
-                <div id="recordBox" class="record-box"></div>
-            </div>
-        </div>
-    </div>
-
-    <script>
-        const id = (id) => document.getElementById(id);
-        
-        id('paper').onclick = () => {
-            id('paper').classList.add('active');
-            id('real').classList.remove('active');
-        };
-
-        id('real').onclick = () => {
-            id('real').classList.add('active');
-            id('paper').classList.remove('active');
-        };
-
-        function addLog(msg) {
-            const p = document.createElement('p');
-            p.className = 'audit-p';
-            p.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
-            const box = id('recordBox');
-            box.prepend(p);
-            if (box.children.length > 50) box.lastChild.remove();
-        }
-
-        id('askForm').onsubmit = (e) => {
-            e.preventDefault();
-            const val = id('query').value;
-            if (val) {
-                addLog(`Query: ${val}`);
-                id('query').value = '';
-            }
-        };
-
-        setInterval(() => {
-            addLog("Pulse check: Systems nominal");
-        }, 30000);
-    </script>
-</body>
-</html>
+<div class="ambient"></div><div class="fall" aria-hidden="true"><span class="coin">₿</span><span class="coin">₿</span><span class="coin">₿</span><span class="coin">₿</span><span class="coin">₿</span><span class="coin">₿</span></div>
+<main class="shell">
+<header class="top"><div><div class="brand">JARVIS 3.0 // ENTERPRISE INTELLIGENCE</div><div class="sub">ACCURACY BEFORE ACTIVITY · PROTECTION BEFORE PROFIT · EVIDENCE BEFORE CONFIDENCE</div></div><div class="row"><span class="pill status">● PAPER MODE</span><span class="pill">NINE-BRAIN CORE</span><span class="pill">5M / 15M ISOLATED</span></div></header>
+<div class="grid">
+<section class="panel leftcol"><div class="heading">01 // INTELLIGENCE COUNCIL</div><div class="brainlist" id="brains">
+<div class="brain"><div><b>01 // Five-Candle</b><br><small>Independent analytical module</small></div><span class="muted">STANDBY</span></div><div class="brain"><div><b>02 // Market Intelligence</b><br><small>Independent analytical module</small></div><span class="muted">STANDBY</span></div><div class="brain"><div><b>03 // Technical Analysis</b><br><small>Independent analytical module</small></div><span class="muted">STANDBY</span></div><div class="brain"><div><b>04 // Order Book</b><br><small>Independent analytical module</small></div><span class="muted">STANDBY</span></div><div class="brain"><div><b>05 // Initial Call</b><br><small>Independent analytical module</small></div><span class="muted">STANDBY</span></div><div class="brain"><div><b>06 // Hold</b><br><small>Independent analytical module</small></div><span class="muted">STANDBY</span></div><div class="brain"><div><b>07 // Scalp</b><br><small>Independent analytical module</small></div><span class="muted">STANDBY</span></div><div class="brain"><div><b>08 // Snipe / Flip</b><br><small>Independent analytical module</small></div><span class="muted">STANDBY</span></div><div class="brain"><div><b>09 // The Goat's Veto</b><br><small>Final risk controller</small></div><span class="muted">STANDBY</span></div>
+</div><div class="notice" style="margin-top:12px">Learning updates are based on verified, settled outcomes. Safety limits are immutable to the learner.</div></section>
+<section class="panel centercol"><div class="heading">02 // COMMAND CENTER</div><div class="centerpiece"><div class="whale">🐋</div><div class="crown">♛</div><div><div class="goat">🐐</div><div class="hero-title">THE GOAT // VETO AUTHORITY</div></div><div class="demon">☠ DEMON // BEARISH RISK</div><div class="angel">✧ ANGEL // BULLISH CONFIRMATION</div></div>
+<div class="calls"><div class="call demoncall"><span>DEMON SIGNAL</span><strong id="demonCall">NO CALL</strong><small>Bearish evidence / veto watch</small></div><div class="call good"><span>CALL INDICATOR</span><strong id="bullCall">NO CALL</strong><small>Bullish evidence / confirmation</small></div></div>
+<div class="row"><b>INITIAL CALL // BUY / SELL / HOLD</b><span class="pill" id="confidence">Confidence —</span></div><div class="meter"><i id="confidenceBar"></i></div>
+<div class="row"><span class="muted">5-minute engine</span><span class="status">SEPARATE TIMER / STATE</span></div><div class="row"><span class="muted">15-minute engine</span><span class="status">SEPARATE TIMER / STATE</span></div>
+<div class="row"><label for="majorMove">Major move alert threshold (USD)</label><input id="majorMove" type="number" min="100000" step="1000" value="100000" style="width:125px"></div>
+<div class="notice">Market calls shown here must be populated by verified backend evidence. This interface does not fabricate live signals.</div></section>
+<section class="panel rightcol"><div class="heading">03 // ASSET FILTER MATRIX</div><div class="assetgrid">
+<label><input type="checkbox" class="asset-toggle" value="BTC" checked> BTC</label><label><input type="checkbox" class="asset-toggle" value="ETH" checked> ETH</label><label><input type="checkbox" class="asset-toggle" value="SOL" checked> SOL</label><label><input type="checkbox" class="asset-toggle" value="DOGE" checked> DOGE</label><label><input type="checkbox" class="asset-toggle" value="BNB" checked> BNB</label><label><input type="checkbox" class="asset-toggle" value="HYPE" checked> HYPE</label><label><input type="checkbox" class="asset-toggle" value="XRP" checked> XRP</label><label><input type="checkbox" class="asset-toggle" value="GOLD" checked> GOLD</label><label><input type="checkbox" class="asset-toggle" value="SILVER" checked> SILVER</label><label><input type="checkbox" class="asset-toggle" value="OIL" checked> OIL</label>
+</div><div class="heading" style="margin-top:18px">04 // NOTIFICATION SWITCHBOARD</div><div class="toggles">
+<label class="toggle"><input type="checkbox" class="notice-toggle" data-kind="Initial calls" checked>Initial calls</label><label class="toggle"><input type="checkbox" class="notice-toggle" data-kind="Hold changes" checked>Hold changes</label><label class="toggle"><input type="checkbox" class="notice-toggle" data-kind="Scalps" checked>Scalps</label><label class="toggle"><input type="checkbox" class="notice-toggle" data-kind="Snipes" checked>Snipes</label><label class="toggle"><input type="checkbox" class="notice-toggle" data-kind="Flips" checked>Flips</label><label class="toggle"><input type="checkbox" class="notice-toggle" data-kind="Demon warnings" checked>Demon warnings</label><label class="toggle"><input type="checkbox" class="notice-toggle" data-kind="Major moves" checked>Major moves</label><label class="toggle"><input type="checkbox" class="notice-toggle" data-kind="Learning updates" checked>Learning updates</label><label class="toggle"><input type="checkbox" class="notice-toggle" data-kind="Win chime" checked>Win chime</label><label class="toggle"><input type="checkbox" class="notice-toggle" data-kind="Loss alert" >Loss alert</label><label class="toggle"><input type="checkbox" class="notice-toggle" data-kind="Voice interaction" >Voice interaction</label><label class="toggle"><input type="checkbox" class="notice-toggle" data-kind="Portfolio alerts" >Portfolio alerts</label>
+</div><div class="row"><label for="volume">Alert volume</label><input id="volume" type="range" min="0" max="1" step=".05" value=".5"></div><button id="testSound">TEST ALERT SOUND</button><button id="muteAll">MUTE ALL</button></section>
+<section class="panel wide"><div class="heading">05 // PORTFOLIO & CALL TRACKER</div><div class="scroll"><table class="table"><thead><tr><th>Asset</th><th>Timeframe</th><th>Initial call</th><th>Confidence</th><th>Entry</th><th>Stop / Target</th><th>Paper P&L</th><th>Status</th></tr></thead><tbody id="portfolio"><tr><td colspan="8" class="muted">Awaiting verified backend positions and settled outcomes.</td></tr></tbody></table></div></section>
+<section class="panel"><div class="heading">06 // LEARNING & HISTORICAL MEMORY</div><div class="row"><span>Historical data integration</span><span class="muted">PENDING CONNECTORS</span></div><div class="row"><span>Sub-brain weight updates</span><span class="muted">SETTLEMENT-GATED</span></div><div class="row"><span>Out-of-sample validation</span><span class="muted">REQUIRED</span></div><div class="row"><span>Immutable safety constraints</span><span class="green">LOCKED</span></div><div class="notice">Fast event evaluation may run at millisecond cadence where inputs support it. Weight changes require validated samples; never update win rates from unsettled trades.</div></section>
+<section class="panel"><div class="heading">07 // VOICE & ADMIN ACCESS</div><div class="row"><span>Voice interaction</span><span class="muted">USER-CONTROLLED</span></div><div class="row"><span>Admin identity</span><span class="muted">rneal024@gmail.com</span></div><div class="row"><span>Execution authority</span><span class="gold">PAPER ONLY</span></div><div class="notice">Admin-only views must be enforced server-side by authenticated identity and role, not by hiding frontend elements.</div></section>
+<section class="panel wide"><div class="heading">08 // EVENT AUDIT</div><div class="scroll" id="audit"><div class="muted">Interface initialized. No live market feed is claimed.</div></div></section>
+</div><div class="footer">JARVIS ENTERPRISES · PAPER INTELLIGENCE · LIVE EXECUTION DISABLED · REDUCED MOTION SUPPORTED</div>
+</main>
+<script>
+const audit=document.getElementById("audit");
+function log(message){const line=document.createElement("div");line.textContent=new Date().toLocaleTimeString()+" // "+message;audit.prepend(line);while(audit.children.length>40)audit.lastChild.remove()}
+const toggles=[...document.querySelectorAll(".notice-toggle")], assets=[...document.querySelectorAll(".asset-toggle")];
+document.getElementById("muteAll").addEventListener("click",()=>{toggles.forEach(t=>t.checked=false);log("All notification channels muted by user")});
+document.getElementById("testSound").addEventListener("click",()=>{if(!toggles.find(t=>t.dataset.kind==="Win chime")?.checked){log("Sound test skipped: win chime disabled");return}try{const C=window.AudioContext||window.webkitAudioContext;if(!C)throw Error("Web Audio unavailable");const ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type="sine";osc.frequency.setValueAtTime(880,ctx.currentTime);osc.frequency.exponentialRampToValueAtTime(1320,ctx.currentTime+.12);gain.gain.setValueAtTime(Number(document.getElementById("volume").value)*.12,ctx.currentTime);gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.35);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.36);log("User-requested audio test played")}catch(e){log("Audio unavailable: "+e.message)}});
+assets.forEach(a=>a.addEventListener("change",()=>log("Asset filter "+a.value+" "+(a.checked?"enabled":"disabled"))));
+toggles.forEach(t=>t.addEventListener("change",()=>log("Notification "+t.dataset.kind+" "+(t.checked?"enabled":"disabled"))));
+document.getElementById("majorMove").addEventListener("change",e=>{if(Number(e.target.value)<100000)e.target.value=100000;log("Major-move threshold set to $"+Number(e.target.value).toLocaleString())});
+</script>
+</body></html>

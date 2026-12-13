@@ -167,7 +167,7 @@
                 <div class="brand">JARVIS 3.0 — COMMAND INTERFACE</div>
                 <div class="toolbar">
                     <button class="action-btn active" id="paper">PAPER</button>
-                    <button class="action-btn" id="real">EXECUTION</button>
+                    <button class="action-btn" id="real" disabled title="Real-money execution is not implemented or enabled">REAL TRADING DISABLED</button>
                 </div>
             </header>
 
@@ -196,7 +196,7 @@
                 <div style="color: var(--neon-purple); margin-top: 0.5rem;">
                     15-MIN POLYMARKET / KALSHI GRID [LIVE]
                 </div>
-                <div>Snipe: ACTIVE | 5M Engine: RUNNING</div>
+                <div id="engineStatus">5M: WAITING FOR MARKET DATA | 15M: WAITING FOR MARKET DATA</div>
             </div>
 
             <form id="askForm">
@@ -231,6 +231,21 @@
 
     <script>
         const id = (id) => document.getElementById(id);
+
+        async function refreshEngineStatus() {
+            try {
+                const response = await fetch("/api/engine/status");
+                if (!response.ok) throw new Error("API unavailable");
+                const data = await response.json();
+                const a = data.engines["5m"];
+                const b = data.engines["15m"];
+                id("engineStatus").textContent = "5M: " + a.status + " | 15M: " + b.status + " | MODE: PAPER ONLY";
+            } catch (error) {
+                id("engineStatus").textContent = "ENGINE API OFFLINE — NO LIVE SIGNALS";
+            }
+        }
+        refreshEngineStatus();
+        setInterval(refreshEngineStatus, 10000);
         
         id('paper').onclick = () => {
             id('paper').classList.add('active');

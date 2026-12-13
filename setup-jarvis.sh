@@ -3,7 +3,7 @@
 # Run from repository root: bash ./setup-jarvis.sh
 set -Eeuo pipefail
 IFS=$'\n\t'
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP_DIR="$ROOT/.jarvis-setup-backups/$STAMP"
@@ -59,7 +59,7 @@ MAX_SLIPPAGE_BPS=50
 ENV
 else
   for line in 'DATABASE_URL=' 'EXECUTION_MODE=paper' 'AUTONOMOUS_EXECUTION_ENABLED=false' 'RADAR_ENABLED=true' 'MARKET_DATA_MAX_AGE_MS=3000' 'MAX_API_LATENCY_MS=1500' 'MAX_ORACLE_AGE_SECONDS=120' 'MAX_ORACLE_DEVIATION_BPS=100' 'MAX_SLIPPAGE_BPS=50'; do
-    key="\${line%%=*}"; grep -qE "^[[:space:]]*$key=" .env.example || printf '%s\n' "$line" >> .env.example
+    key="${line%%=*}"; grep -qE "^[[:space:]]*$key=" .env.example || printf '%s\n' "$line" >> .env.example
   done
 fi
 ok "Environment example prepared without copying secrets."
@@ -313,7 +313,7 @@ else
 fi
 
 # Database changes happen only when explicitly supplied by the operator.
-if [[ -n "\${DATABASE_URL:-}" ]]; then
+if [[ -n "${DATABASE_URL:-}" ]]; then
   node <<'NODE'
 const fs = require("node:fs");
 const path = require("node:path");
@@ -362,8 +362,8 @@ fi
  echo "JARVIS ENTERPRISES 3.0 SETUP REPORT"
  echo "UTC: $STAMP"; echo "Project: $PROJECT"; echo "Package manager: $PM"
  echo "Execution mode: paper"; echo "Live execution: disabled"; echo "Real deposits/withdrawals: not initialized"
- echo; echo "SUCCESSES:"; if (("\${#SUCCESSES[@]}"==0)); then echo "- None"; else printf -- '- %s\n' "\${SUCCESSES[@]}"; fi
- echo; echo "WARNINGS:"; if (("\${#WARNINGS[@]}"==0)); then echo "- None"; else printf -- '- %s\n' "\${WARNINGS[@]}"; fi
+ echo; echo "SUCCESSES:"; if (("${#SUCCESSES[@]}"==0)); then echo "- None"; else printf -- '- %s\n' "${SUCCESSES[@]}"; fi
+ echo; echo "WARNINGS:"; if (("${#WARNINGS[@]}"==0)); then echo "- None"; else printf -- '- %s\n' "${WARNINGS[@]}"; fi
  echo; echo "Backups: $BACKUP_DIR"; echo "No existing production records were intentionally deleted or reset."
 } > "$REPORT"
 log "Setup finished. Review $REPORT before deployment."

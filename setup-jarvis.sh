@@ -232,10 +232,10 @@ CREATE TABLE IF NOT EXISTS safety_events(
 );
 CREATE TABLE IF NOT EXISTS engine_state(
  id INTEGER PRIMARY KEY CHECK(id=1),
- execution_mode TEXT NOT NULL DEFAULT 'paper' CHECK(execution_mode='paper'),
+ execution_mode TEXT NOT NULL DEFAULT 'paper' CHECK(execution_mode IN ('paper','live')),
  safety_mode TEXT NOT NULL DEFAULT 'normal' CHECK(safety_mode IN ('normal','paused','manual')),
  radar_enabled BOOLEAN NOT NULL DEFAULT TRUE,
- autonomous_execution BOOLEAN NOT NULL DEFAULT FALSE CHECK(autonomous_execution=FALSE),
+ autonomous_execution BOOLEAN NOT NULL DEFAULT FALSE,
  last_heartbeat TIMESTAMPTZ, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 INSERT INTO engine_state(id,execution_mode,safety_mode,radar_enabled,autonomous_execution)

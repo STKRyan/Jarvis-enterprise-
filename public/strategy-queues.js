@@ -29,7 +29,8 @@
     const top=el('div','strategy-signal-top');
     top.append(el('b','',String(signal.direction||signal.side||'WAIT').toUpperCase()),el('span','strategy-risk',String(signal.status||'OBSERVING').toUpperCase()));
     const meta=el('div','strategy-signal-meta');
-    [['ENTRY',signal.entryPrice],['STOP',signal.stopLoss],['TARGET',signal.takeProfit],['CONFIDENCE',signal.confidence==null?'—':safeNumber(signal.confidence)+'%']].forEach(([k,v])=>{const cell=el('div','',k);cell.append(el('b','',v==null?'—':safeNumber(v)));meta.append(cell);});
+    const values = [['MARKET',signal.market],['TIMEFRAME',signal.timeframe],['RISK',signal.riskLevel || signal.riskTier],['ENTRY',signal.entryPrice ?? signal.entry],['STOP',signal.stopLoss ?? signal.stop],['TARGET',signal.takeProfit ?? signal.target],['CONFIDENCE',signal.confidence==null?'—':safeNumber(signal.confidence)+'%']];
+    values.forEach(([k,v])=>{const cell=el('div','',k);cell.append(el('b','',v==null?'—':(typeof v==='number'?safeNumber(v):String(v))));meta.append(cell);});
     card.append(top,meta);return card;
   }
   function render(){

@@ -31,3 +31,12 @@ The browser WebSocket client expects an authenticated `/ws/market` endpoint. Unt
 - `database/migrations/003_strategy_performance.sql` adds an append-only outcome ledger and a SQL view that derives wins, losses, win rate, and realized P&L from persisted records. Do not initialize counters to zero on process startup or overwrite historical outcomes.
 - After recording an outcome, the trusted backend should query `getPerformance({ userId: principal.userId })` and publish the returned rows as a private `strategy.performance` event to that same user. Publish `strategy.signal` only to clients authorized for the subscribed market. The existing websocket adapter is still not mounted in `server.js`; auth, settlement verification, DB pool, feed publisher, and private performance delivery must be wired before the dashboard receives live strategy data.
 - No production migration, real-money order, or deployment was performed as part of this change. Keep execution in paper mode until staging tests and explicit authorization are complete.
+
+
+## Guarded execution engine
+
+- `src/execution/jarvis-execution-engine.js` is the CommonJS implementation compatible with this repository's current Node 22 / Express setup (the project does not currently compile TypeScript).
+- It maintains separate in-process signal queues, validates both stop-loss and take-profit against the canonical ATR tier mapper, rejects duplicate signal IDs during the process lifetime, and submits only through an explicitly injected paper-order adapter.
+- A successful paper-order submission is never recorded as a win. `settleTrade` calls an injected trusted settlement verifier and writes a performance outcome only when verified settlement evidence is returned; the existing PostgreSQL outcome store enforces persistent idempotency.
+- The queue itself is in-memory and is not restored after restart. Verified outcomes and performance history are database-backed and survive restarts. If queued signals must survive restarts too, add a separate durable queue table/worker rather than treating process memory as persistent state.
+- The engine is not mounted into `server.js` or connected to a live order path. The host must supply authenticated user identity, a durable execution-record adapter, a paper-order adapter, and a trusted external settlement verifier. Live execution remains disabled.

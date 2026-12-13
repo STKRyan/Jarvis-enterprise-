@@ -16,6 +16,7 @@ export default function EventOverlay() {
   const [settingsOpen,setSettingsOpen] = useState(false);
   const [brainScores,setBrainScores] = useState([]);
   const prefsRef = useRef(prefs);
+  const voicePriorityRef = useRef(0);
   useEffect(()=>{prefsRef.current=prefs;},[prefs]);
   const visibleEvents = useMemo(() => events.slice(0,4),[events]);
 
@@ -34,14 +35,19 @@ export default function EventOverlay() {
         let item; try{item=JSON.parse(e.data);}catch{return;}
         if(item.type!=="jarvis_event") return;
         const event=item.event;
-        setEvents(current=>[event,...current].slice(0,12));
+        const rank={CRITICAL:4,HIGH:3,NORMAL:2,LOW:1};
+        setEvents(current=>[...current,event].sort((a,b)=>(rank[b.priority]||0)-(rank[a.priority]||0)||Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,12));
         if (Array.isArray(event.brainScores) && event.brainScores.length) setBrainScores(event.brainScores);
         const pref=prefsRef.current[event.market] || {visual:true,voice:false};
-        if(pref.voice && "speechSynthesis" in window) {
+        const incomingPriority=rank[event.priority]||0;
+        if(pref.voice && "speechSynthesis" in window && incomingPriority>=voicePriorityRef.current) {
           try {
             window.speechSynthesis.cancel();
+            voicePriorityRef.current=incomingPriority;
             const utterance=new SpeechSynthesisUtterance(event.title+". "+event.message);
-            utterance.rate=1.05; window.speechSynthesis.speak(utterance);
+            utterance.rate=1.05;
+            utterance.onend=()=>{if(voicePriorityRef.current===incomingPriority)voicePriorityRef.current=0;};
+            window.speechSynthesis.speak(utterance);
           } catch {}
         }
       };
@@ -68,6 +74,7 @@ export default function EventOverlay() {
       </div>)}
       <p style={{fontSize:11,color:"#91a0b4",marginTop:8}}>Voice is opt-in per market. Browser audio requires user permission/interaction.</p>
     </div>}
+    {events[0]?.type==="RUG_PULL_WARNING" && <div role="alert" style={{position:"fixed",inset:0,zIndex:999,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(110,0,22,.36)",border:"8px solid rgba(255,35,75,.72)",pointerEvents:"none",textAlign:"center"}}><div style={{padding:24,background:"rgba(18,0,8,.96)",color:"#ff5270",fontSize:22,fontWeight:800,boxShadow:"0 0 50px rgba(255,0,50,.5)"}}>CRITICAL RISK WARNING<br/><span style={{fontSize:14}}>{events[0].message}</span></div></div>}
     {brainScores.length>0 && <div style={{marginTop:12,padding:12,border:"1px solid #29465b",background:"#07111d"}}>
       <strong style={{color:"#9d4edd",fontSize:12}}>EIGHT-BRAIN CONFIDENCE · LATEST EVALUATION</strong>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8,marginTop:8}}>

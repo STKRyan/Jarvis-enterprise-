@@ -38,4 +38,4 @@ function publishCandle({ asset, timeframe, candle }) {
 function status() {
   return { attached: Boolean(wss), connectedClients: wss ? wss.clients.size : 0, upstreamConfigured: false };
 }
-module.exports = { attach, publishCandle, status, ALLOWED_ASSETS, ALLOWED_TIMEFRAMES };
+module.exports = { attach, publishCandle, status, close, ALLOWED_ASSETS, ALLOWED_TIMEFRAMES };

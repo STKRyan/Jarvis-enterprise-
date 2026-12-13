@@ -29,10 +29,17 @@
 
         .frame {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
+            grid-template-columns: minmax(235px, .85fr) minmax(420px, 1.6fr) minmax(250px, .9fr);
             gap: 1rem;
-            height: 100vh;
+            min-height: 100vh;
+            padding: 1rem;
             overflow: hidden;
+        }
+
+        .column {
+            min-width: 0; min-height: 0; display: flex; flex-direction: column;
+            overflow: auto; background: linear-gradient(160deg, rgba(9,19,32,.78), rgba(3,7,13,.58));
+            border: 1px solid var(--line); box-shadow: inset 0 0 35px rgba(55,160,220,.035);
         }
 
         header.top {
@@ -93,10 +100,10 @@
         }
 
         @media (max-width: 1000px) {
-            .workspace {
-                flex-direction: column;
-                overflowY: auto;
-            }
+            .frame { grid-template-columns: minmax(0, 1fr); height: auto; overflow: visible; }
+            .column { overflow: visible; }
+            .workspace { flex-direction: column; overflow: visible; }
+            .toolbar, header.top, .metrics { flex-wrap: wrap; gap: .75rem; }
         }
 
         .column.leftcol {
@@ -158,6 +165,15 @@
             border-bottom: 1px solid #1a2332;
             padding: 0.2rem 0;
         }
+.panel{border:1px solid var(--line);background:rgba(5,12,22,.78);padding:14px;margin:12px 16px;min-width:0}
+.panel-title{color:var(--neon-blue);font-weight:bold;letter-spacing:.08em;margin-bottom:10px}
+.control-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.control-row label{font-size:12px;color:#b8c8d8}
+.panel select,.panel input{width:auto;min-width:0;margin:0;padding:9px;background:#071321;border:1px solid var(--line);color:#fff}
+.panel button{background:#0b1b2b;color:var(--neon-blue);border:1px solid var(--line);padding:9px 12px;cursor:pointer}
+.panel button:disabled{opacity:.4;cursor:not-allowed}
+.muted{color:#91a0b4;font-size:11px}.position-row,.feed-row{border-top:1px solid rgba(104,222,255,.12);padding:9px 0;font-size:12px}
+.positive{color:#00d19a}.negative{color:#ff5570}
     </style>
 </head>
 <body>
@@ -167,25 +183,28 @@
                 <div class="brand">JARVIS 3.0 — COMMAND INTERFACE</div>
                 <div class="toolbar">
                     <button class="action-btn active" id="paper">PAPER</button>
-                    <button class="action-btn" id="real">EXECUTION</button>
+                    <button class="action-btn" id="real" disabled title="Real-money execution is not implemented or enabled">REAL TRADING DISABLED</button>
                 </div>
             </header>
 
             <div class="metrics">
-                <div class="metric">EQUITY: <span>$100,000.00</span></div>
-                <div class="metric">TARGET: <span>+$50,000</span></div>
-                <div class="metric">ENTRIES: <span>0 / 10</span></div>
+                <div class="metric">MODE: <span>PAPER ONLY</span></div>
+                <div class="metric">PRICE SOURCE: <span>COINGECKO REST</span></div>
+                <div class="metric">ENGINES: <span>5M + 15M INDEPENDENT</span></div>
             </div>
 
             <div class="workspace">
                 <div class="section">
                     <div class="head">INTELLIGENCE CORE</div>
-                    <div class="brain">01 // Order-flow reader</div>
-                    <div class="brain">02 // Momentum engine</div>
-                    <div class="brain">03 // Liquidity radar</div>
-                    <div class="brain">04 // Snipe filter</div>
-                    <div class="brain">05 // Scalp snap</div>
-                    <div class="brain">06 // Flip detector</div>
+                    <div class="brain">01 // Market structure</div>
+                    <div class="brain">02 // Order book · source pending</div>
+                    <div class="brain">03 // Momentum</div>
+                    <div class="brain">04 // Whale activity · source pending</div>
+                    <div class="brain">05 // Candle pattern</div>
+                    <div class="brain">06 // Liquidity</div>
+                    <div class="brain">07 // Market intelligence</div>
+                    <div class="brain">08 // Risk management</div>
+                    <div class="brain">09 // Independent veto</div>
                 </div>
             </div>
         </div>
@@ -194,9 +213,9 @@
             <div class="market-header">
                 <div class="brand">MARKET COMMAND & EXECUTION</div>
                 <div style="color: var(--neon-purple); margin-top: 0.5rem;">
-                    15-MIN POLYMARKET / KALSHI GRID [LIVE]
+                    COINGECKO SPOT FEED · PAPER SIMULATION
                 </div>
-                <div>Snipe: ACTIVE | 5M Engine: RUNNING</div>
+                <div id="engineStatus">5M: WAITING FOR MARKET DATA | 15M: WAITING FOR MARKET DATA</div>
             </div>
 
             <form id="askForm">
@@ -204,10 +223,27 @@
                 <input type="text" id="query" placeholder="Ask predictive or market questions...">
             </form>
 
+            <div id="jarvis-chart-root" style="margin: 1rem; min-width: 0;"></div>
+
+<section class="panel" id="orderPanel">
+ <div class="panel-title">ORDER CONTROL · PAPER EXECUTION</div>
+ <div class="control-row"><button type="button" id="manualMode" class="active">MANUAL</button><button type="button" id="jarvisMode" disabled title="Autonomous execution awaits a validated OHLCV adapter">JARVIS AUTO · LOCKED</button><span class="pill">PAPER ONLY</span></div>
+ <div class="muted" id="modeNotice">Manual paper orders available. Autonomous Jarvis execution remains locked pending validated market data.</div>
+ <div class="control-row"><label>Market <select id="orderMarket"><option>BTC</option><option>ETH</option><option>SOL</option><option>BNB</option><option>XRP</option><option>AVAX</option><option>DOGE</option></select></label>
+ <label>Timeframe <select id="orderTimeframe"><option value="5m">5m</option><option value="15m">15m</option></select></label><label>Side <select id="orderSide"><option value="LONG">LONG</option><option value="SHORT">SHORT</option></select></label></div>
+ <div class="control-row"><label>Paper amount <select id="orderAmount"><option value="1">$1</option><option value="5" selected>$5</option><option value="10">$10</option></select></label>
+ <label>Entry price <input id="orderEntry" type="number" min="0" step="any" placeholder="Current spot price" style="width:170px"></label></div>
+ <div class="control-row"><span class="muted">Quick profit target</span><button type="button" class="targetPreset" data-target="0.5">+0.5%</button><button type="button" class="targetPreset" data-target="1">+1%</button><button type="button" class="targetPreset" data-target="2">+2%</button><span class="muted" id="targetPreview">Choose target after entry.</span></div>
+ <div class="control-row"><label>Stop loss <select id="stopPercent"><option value="0.5">0.5%</option><option value="1" selected>1%</option><option value="1.5">1.5%</option></select></label><button type="button" id="submitPaperOrder">PLACE PAPER ORDER</button></div>
+ <div id="orderMessage" class="muted" aria-live="polite"></div>
+ <div class="panel-title" style="margin-top:14px">SETUP TRIGGER CALLOUTS</div><div id="setupCallouts" class="muted">Waiting for a validated engine evaluation.</div>
+</section>
+<section class="panel"><div class="panel-title">POSITION TRACKER</div><div class="muted">Open paper positions · PnL uses latest CoinGecko spot observation.</div><div id="positionList" style="margin-top:8px">Loading paper positions…</div></section>
+<section class="panel"><div class="panel-title">JARVIS LIVE FEED · ANALYSIS & AUDIT</div><div id="feedStatus" class="muted">Connecting to event stream…</div><div id="jarvisFeed" style="max-height:260px;overflow:auto;margin-top:8px"></div></section>
             <div style="margin-top: 2rem; padding: 1rem; border: 1px solid var(--line);">
                 <div class="head">FIVE-CANDLE PROTOCOL</div>
                 <div style="color: var(--neon-purple); margin-top: 0.5rem;">
-                    Dedicated 5-minute Engine: Active
+                    Generic five-candle foundation · King’s ruleset not yet supplied
                 </div>
             </div>
         </div>
@@ -215,13 +251,26 @@
         <div class="column rightcol">
             <div class="head">ORDER BOOKS & AUDIT</div>
             <div class="ask">
-                <div>POLYMXT / KALSHI ORDER BOOK</div>
+                <div>MARKET DATA PROVIDER</div>
+                <div id="providerStatus" class="record-box">Checking CoinGecko connection…</div>
             </div>
 
             <div class="ask">
-                <div class="candle-method">THREAT LISTENER: STANDBY</div>
+                <div class="candle-method">PRIORITY RISK EVENT LISTENER</div>
+                <div style="font-size:11px;color:#9aa9bb;margin-top:6px">Critical alerts override lower-priority notifications.</div>
             </div>
 
+<div class="ask">
+ <div class="candle-method">PAPER LEDGER & CUSTODY POLICY</div>
+ <div class="record-box" style="height:auto;overflow:visible">
+  <div>Ledger isolation: <b>SEPARATE PAPER LEDGER</b></div>
+  <div style="margin-top:6px">Proposed deposit cap: <b>$100–$200</b></div>
+  <div style="margin-top:6px">Withdrawal review: <b>Over $500 · HOLD</b></div>
+  <div style="margin-top:6px">Price validation: <b>DECENTRALIZED ORACLE REQUIRED</b></div>
+  <div style="margin-top:8px;color:#ffb347">CUSTODY STATUS: NOT IMPLEMENTED</div>
+  <div style="margin-top:6px">No deposits, withdrawals, custody balances, or oracle settlement are enabled. These are policy requirements only.</div>
+ </div>
+</div>
             <div class="ask">
                 <div>AUDIT LOG</div>
                 <div id="recordBox" class="record-box"></div>
@@ -231,6 +280,24 @@
 
     <script>
         const id = (id) => document.getElementById(id);
+
+        async function refreshEngineStatus() {
+            try {
+                const response = await fetch("/api/engine/status");
+                if (!response.ok) throw new Error("API unavailable");
+                const data = await response.json();
+                const a = data.engines["5m"];
+                const b = data.engines["15m"];
+                id("engineStatus").textContent = "5M: " + a.status + " | 15M: " + b.status + " | MODE: PAPER ONLY";
+                const health = await fetch("/health").then(r => r.json());
+                const feed = health.priceFeed || {};
+                id("providerStatus").textContent = feed.lastSuccessAt ? "Last successful poll: " + new Date(feed.lastSuccessAt).toLocaleTimeString() + " | Assets: " + (feed.assetsWithPrices || []).length + "/7" : "Waiting for first successful CoinGecko poll. " + (feed.lastError || "No verified update yet.");
+            } catch (error) {
+                id("engineStatus").textContent = "ENGINE API OFFLINE — NO LIVE SIGNALS";
+            }
+        }
+        refreshEngineStatus();
+        setInterval(refreshEngineStatus, 10000);
         
         id('paper').onclick = () => {
             id('paper').classList.add('active');
@@ -260,9 +327,8 @@
             }
         };
 
-        setInterval(() => {
-            addLog("Pulse check: Systems nominal");
-        }, 30000);
     </script>
+    <script src="/trading-console.js" defer></script>
+    <script type="module" src="/assets/jarvis-chart.js"></script>
 </body>
 </html>

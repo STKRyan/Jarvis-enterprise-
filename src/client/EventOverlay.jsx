@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
 const MARKETS = ["BTC/USDT","ETH/USDT","SOL/USDT","BNB/USDT","XRP/USDT","AVAX/USDT","DOGE/USDT"];
 const DEFAULT_PREFS = Object.fromEntries(MARKETS.map(m => [m,{ visual:true, voice:false }]));
@@ -15,11 +15,13 @@ export default function EventOverlay() {
   const [soundEnabled,setSoundEnabled] = useState(false);
   const [lastStatus,setLastStatus] = useState("CONNECTING");
   const [settingsOpen,setSettingsOpen] = useState(false);
+  const prefsRef = useRef(prefs);
+  useEffect(()=>{prefsRef.current=prefs;},[prefs]);
   const visibleEvents = useMemo(() => events.slice(0,4),[events]);
 
   useEffect(() => {
     localStorage.setItem("jarvis-alert-prefs",JSON.stringify(prefs));
-  },[prefs]);
+  },[]);
 
   useEffect(() => {
     let socket, retry, closed=false, delay=1000;
@@ -33,7 +35,7 @@ export default function EventOverlay() {
         if(item.type!=="jarvis_event") return;
         const event=item.event;
         setEvents(current=>[event,...current].slice(0,12));
-        const pref=prefs[event.market] || {visual:true,voice:false};
+        const pref=prefsRef.current[event.market] || {visual:true,voice:false};
         if(pref.voice && "speechSynthesis" in window) {
           try {
             window.speechSynthesis.cancel();

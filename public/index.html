@@ -29,10 +29,17 @@
 
         .frame {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
+            grid-template-columns: minmax(235px, .85fr) minmax(420px, 1.6fr) minmax(250px, .9fr);
             gap: 1rem;
-            height: 100vh;
+            min-height: 100vh;
+            padding: 1rem;
             overflow: hidden;
+        }
+
+        .column {
+            min-width: 0; min-height: 0; display: flex; flex-direction: column;
+            overflow: auto; background: linear-gradient(160deg, rgba(9,19,32,.78), rgba(3,7,13,.58));
+            border: 1px solid var(--line); box-shadow: inset 0 0 35px rgba(55,160,220,.035);
         }
 
         header.top {
@@ -93,10 +100,10 @@
         }
 
         @media (max-width: 1000px) {
-            .workspace {
-                flex-direction: column;
-                overflowY: auto;
-            }
+            .frame { grid-template-columns: minmax(0, 1fr); height: auto; overflow: visible; }
+            .column { overflow: visible; }
+            .workspace { flex-direction: column; overflow: visible; }
+            .toolbar, header.top, .metrics { flex-wrap: wrap; gap: .75rem; }
         }
 
         .column.leftcol {
@@ -172,20 +179,23 @@
             </header>
 
             <div class="metrics">
-                <div class="metric">EQUITY: <span>$100,000.00</span></div>
-                <div class="metric">TARGET: <span>+$50,000</span></div>
-                <div class="metric">ENTRIES: <span>0 / 10</span></div>
+                <div class="metric">MODE: <span>PAPER ONLY</span></div>
+                <div class="metric">PRICE SOURCE: <span>COINGECKO REST</span></div>
+                <div class="metric">ENGINES: <span>5M + 15M INDEPENDENT</span></div>
             </div>
 
             <div class="workspace">
                 <div class="section">
                     <div class="head">INTELLIGENCE CORE</div>
-                    <div class="brain">01 // Order-flow reader</div>
-                    <div class="brain">02 // Momentum engine</div>
-                    <div class="brain">03 // Liquidity radar</div>
-                    <div class="brain">04 // Snipe filter</div>
-                    <div class="brain">05 // Scalp snap</div>
-                    <div class="brain">06 // Flip detector</div>
+                    <div class="brain">01 // Market structure</div>
+                    <div class="brain">02 // Order book · source pending</div>
+                    <div class="brain">03 // Momentum</div>
+                    <div class="brain">04 // Whale activity · source pending</div>
+                    <div class="brain">05 // Candle pattern</div>
+                    <div class="brain">06 // Liquidity</div>
+                    <div class="brain">07 // Market intelligence</div>
+                    <div class="brain">08 // Risk management</div>
+                    <div class="brain">09 // Independent veto</div>
                 </div>
             </div>
         </div>
@@ -194,7 +204,7 @@
             <div class="market-header">
                 <div class="brand">MARKET COMMAND & EXECUTION</div>
                 <div style="color: var(--neon-purple); margin-top: 0.5rem;">
-                    15-MIN POLYMARKET / KALSHI GRID [LIVE]
+                    COINGECKO SPOT FEED · PAPER SIMULATION
                 </div>
                 <div id="engineStatus">5M: WAITING FOR MARKET DATA | 15M: WAITING FOR MARKET DATA</div>
             </div>
@@ -209,7 +219,7 @@
             <div style="margin-top: 2rem; padding: 1rem; border: 1px solid var(--line);">
                 <div class="head">FIVE-CANDLE PROTOCOL</div>
                 <div style="color: var(--neon-purple); margin-top: 0.5rem;">
-                    Dedicated 5-minute Engine: Active
+                    Generic five-candle foundation · King’s ruleset not yet supplied
                 </div>
             </div>
         </div>
@@ -217,11 +227,13 @@
         <div class="column rightcol">
             <div class="head">ORDER BOOKS & AUDIT</div>
             <div class="ask">
-                <div>POLYMXT / KALSHI ORDER BOOK</div>
+                <div>MARKET DATA PROVIDER</div>
+                <div id="providerStatus" class="record-box">Checking CoinGecko connection…</div>
             </div>
 
             <div class="ask">
-                <div class="candle-method">THREAT LISTENER: STANDBY</div>
+                <div class="candle-method">PRIORITY RISK EVENT LISTENER</div>
+                <div style="font-size:11px;color:#9aa9bb;margin-top:6px">Critical alerts override lower-priority notifications.</div>
             </div>
 
             <div class="ask">
@@ -242,6 +254,9 @@
                 const a = data.engines["5m"];
                 const b = data.engines["15m"];
                 id("engineStatus").textContent = "5M: " + a.status + " | 15M: " + b.status + " | MODE: PAPER ONLY";
+                const health = await fetch("/health").then(r => r.json());
+                const feed = health.priceFeed || {};
+                id("providerStatus").textContent = feed.lastSuccessAt ? "Last successful poll: " + new Date(feed.lastSuccessAt).toLocaleTimeString() + " | Assets: " + (feed.assetsWithPrices || []).length + "/7" : "Waiting for first successful CoinGecko poll. " + (feed.lastError || "No verified update yet.");
             } catch (error) {
                 id("engineStatus").textContent = "ENGINE API OFFLINE — NO LIVE SIGNALS";
             }
@@ -277,9 +292,6 @@
             }
         };
 
-        setInterval(() => {
-            addLog("Pulse check: Systems nominal");
-        }, 30000);
     </script>
     <script type="module" src="/assets/jarvis-chart.js"></script>
 </body>

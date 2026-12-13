@@ -21,3 +21,13 @@ Before enabling this against production, map the actual auth principal and exist
 The drawdown limit is intentionally not hard-coded. Set a user/account-approved positive `maxDrawdownPercent`; until configured, the gate fails closed and rejects new trades. A 1R partial-profit signal is not itself a fill. Only the order/fill service may confirm execution.
 
 The browser WebSocket client expects an authenticated `/ws/market` endpoint. Until authentication, feed adapters, WebSocket mounting, and the LLM chat route are connected, the dashboard displays waiting/disconnected states instead of fabricating live data.
+
+## Isolated strategy queues and persistent performance
+
+- `public/strategy-queues.js` renders four independent Snipe, Scalp, Flip, and Hold queues. It consumes `strategy.signal` events; a queue accepts only its own strategy key and signal ID.
+- The browser never increments win/loss totals from individual outcome events. It accepts `strategy.performance` snapshots only, which must be read from the SQL performance view after the outcome transaction commits.
+- `src/risk/execution-tiers.js` maps ATR and direction to strategy-specific stop/target levels. Defaults are Snipe 0.8 ATR stop / 1.5R target, Scalp 1.0 ATR / 1.75R, Flip 1.25 ATR / 2R, and Hold 1.5 ATR / 2.5R. Treat these as paper-mode starting parameters and validate against the actual market, volatility, fees, and account limits before any live use.
+- `src/performance/outcome-store.js` writes only verified, settled outcomes. The authenticated route must supply `userId` from the server-side principal, never from browser JSON. The verifier must supply a stable trade ID, settlement ID/source, and verified/settled timestamps. Unique constraints make repeat delivery idempotent.
+- `database/migrations/003_strategy_performance.sql` adds an append-only outcome ledger and a SQL view that derives wins, losses, win rate, and realized P&L from persisted records. Do not initialize counters to zero on process startup or overwrite historical outcomes.
+- After recording an outcome, the trusted backend should query `getPerformance({ userId: principal.userId })` and publish the returned rows as a private `strategy.performance` event to that same user. Publish `strategy.signal` only to clients authorized for the subscribed market. The existing websocket adapter is still not mounted in `server.js`; auth, settlement verification, DB pool, feed publisher, and private performance delivery must be wired before the dashboard receives live strategy data.
+- No production migration, real-money order, or deployment was performed as part of this change. Keep execution in paper mode until staging tests and explicit authorization are complete.

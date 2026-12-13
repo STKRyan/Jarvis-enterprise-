@@ -29,7 +29,22 @@ function createGlobalEventStore({ db }) {
       WHERE event_id=$1 AND user_id=$2 AND status IN ('pending','delivered')`, [eventId, userId]);
   }
 
-  return { persistGlobalEvent, enqueueForUsers, acknowledge };
+  async function replayForUser({ userId, afterSequence = 0, limit = 100 }) {
+    const result = await db.query(`
+      SELECT e.id AS sequence, e.id AS eventId, e.event_type AS type, e.market,
+        e.payload AS data, e.created_at AS observedAt, d.status
+      FROM jarvis_user_event_delivery d
+      JOIN jarvis_global_events e ON e.id=d.event_id
+      WHERE d.user_id=$1 AND e.id>$2
+      ORDER BY e.id ASC LIMIT $3
+    `, [userId, afterSequence, Math.min(100, Math.max(1, limit))]);
+    return (result.rows || []).map(row => ({
+      sequence: Number(row.sequence), eventId: String(row.eventId),
+      type: row.type, market: row.market, data: row.data, observedAt: row.observedAt
+    }));
+  }
+
+  return { persistGlobalEvent, enqueueForUsers, acknowledge, replayForUser };
 }
 
 module.exports = { createGlobalEventStore };

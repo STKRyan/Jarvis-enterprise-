@@ -9,6 +9,13 @@ function attach(server) {
   server.on("upgrade", (request, socket, head) => {
     let url;
     try { url = new URL(request.url, "http://localhost"); } catch { socket.destroy(); return; }
+    if (url.pathname === "/ws/events") {
+      wss.handleUpgrade(request, socket, head, ws => {
+        ws.eventSubscriber = true;
+        wss.emit("connection", ws, request);
+      });
+      return;
+    }
     if (url.pathname !== "/ws/market") return;
     const asset = url.searchParams.get("asset");
     const timeframe = url.searchParams.get("timeframe");
@@ -24,6 +31,10 @@ function attach(server) {
     });
   });
   wss.on("connection", ws => {
+    if (ws.eventSubscriber) {
+      ws.send(JSON.stringify({ type: "event_status", status: "CONNECTED" }));
+      return;
+    }
     ws.send(JSON.stringify({
       type: "feed_status",
       status: "CONNECTED_WAITING_FOR_FIRST_PRICE",
@@ -55,6 +66,18 @@ function publishCandle({ asset, timeframe, candle }) {
   return sent;
 }
 
+function publishEvent(event) {
+  if (!wss) return 0;
+  const payload = JSON.stringify({ type: "jarvis_event", event });
+  let sent = 0;
+  for (const client of wss.clients) {
+    if (client.readyState !== 1 || !client.eventSubscriber) continue;
+    client.send(payload);
+    sent++;
+  }
+  return sent;
+}
+
 function status() {
   return { attached: Boolean(wss), connectedClients: wss ? wss.clients.size : 0, upstreamConfigured: true };
 }
@@ -66,4 +89,4 @@ function close() {
   wss = null;
 }
 
-module.exports = { attach, publishCandle, status, close, ALLOWED_ASSETS, ALLOWED_TIMEFRAMES };
+module.exports = { attach, publishCandle, publishEvent, status, close, ALLOWED_ASSETS, ALLOWED_TIMEFRAMES };

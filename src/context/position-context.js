@@ -17,7 +17,7 @@ function createPositionContextRepository({ db, marketData, clock = () => new Dat
   if (!db || typeof db.query !== 'function') throw new TypeError('A PostgreSQL-compatible db.query is required');
 
   async function load(userId) {
-    const [positions, strategies, engine, alerts] = await Promise.all([
+    const [positions, strategies, engine, alerts, orders, tradeEvents] = await Promise.all([
       db.query(`
         SELECT t.id AS trade_id, p.id AS position_id, t.market, t.timeframe, t.direction,
           t.status AS trade_status, p.status AS position_status, t.execution_mode,
@@ -33,7 +33,15 @@ function createPositionContextRepository({ db, marketData, clock = () => new Dat
       db.query(`SELECT execution_mode,safety_mode,autonomous_execution,last_heartbeat,updated_at
         FROM engine_state WHERE id=1`),
       db.query(`SELECT trade_id,event_key,alert_type,payload,created_at FROM jarvis_position_alerts
-        WHERE user_id=$1 ORDER BY created_at DESC LIMIT 20`, [userId])
+        WHERE user_id=$1 ORDER BY created_at DESC LIMIT 20`, [userId]),
+      db.query(`SELECT o.id,o.trade_id,o.order_type,o.requested_price,o.executed_price,o.quantity,
+          o.status,o.max_slippage_bps,o.actual_slippage_bps,o.created_at,o.updated_at
+        FROM execution_orders o JOIN trades t ON t.id=o.trade_id
+        WHERE t.user_id=$1 AND o.status IN ('created','validated','submitted','partially_filled')
+        ORDER BY o.created_at DESC LIMIT 50`, [userId]),
+      db.query(`SELECT e.trade_id,e.event_type,e.outcome,e.details,e.created_at
+        FROM trade_events e JOIN trades t ON t.id=e.trade_id
+        WHERE t.user_id=$1 ORDER BY e.created_at DESC LIMIT 30`, [userId])
     ]);
 
     const rawPositions = positions.rows || [];
@@ -78,6 +86,8 @@ function createPositionContextRepository({ db, marketData, clock = () => new Dat
       positionState: state && state.safety_mode !== 'normal' ? 'safety_paused'
         : enriched.length ? 'holding' : 'no_open_position',
       strategies: strategies.rows || [],
+      orders: orders.rows || [],
+      recentTradeEvents: tradeEvents.rows || [],
       engine: state || { execution_mode: 'unknown', safety_mode: 'unknown', autonomous_execution: false },
       recentAlerts: alerts.rows || [],
       dataQuality: {

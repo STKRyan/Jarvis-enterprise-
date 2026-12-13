@@ -2,7 +2,7 @@
 
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { socket: null, lastSequence: 0, candles: [], orderbook: null, position: null, reconnectDelay: 1000, reconnectTimer: null };
+  const state = { socket: null, lastSequence: 0, candles: [], orderbook: null, position: null, markets: ['BTC'], timeframe: '5m', reconnectDelay: 1000, reconnectTimer: null };
   const maxCandles = 240;
 
   function status(text, tone = 'muted') {
@@ -142,6 +142,7 @@
 
   function handleMessage(message) {
     if (!message || typeof message !== 'object') return;
+    window.dispatchEvent(new CustomEvent('jarvis:market-message', {detail:message}));
     if (window.JarvisStrategyQueues) window.JarvisStrategyQueues.handle(message);
     if (Number.isInteger(message.sequence)) {
       if (message.sequence <= state.lastSequence) return;
@@ -177,7 +178,7 @@
       state.socket = ws;
       status('CONNECTING', 'warn');
       ws.onopen = () => { state.reconnectDelay = 1000; status('CONNECTED · awaiting feed', 'good'); ws.send(JSON.stringify({type:'stream.resume', afterSequence:state.lastSequence}));
-        ws.send(JSON.stringify({type:'market.subscribe', markets:[$('marketLabel').textContent || 'BTC']})); };
+        ws.send(JSON.stringify({type:'market.subscribe', markets:state.markets, timeframe:state.timeframe})); };
       ws.onmessage = event => { try { handleMessage(JSON.parse(event.data)); } catch (_) { status('INVALID FEED MESSAGE', 'bad'); } };
       ws.onerror = () => status('FEED ERROR', 'bad');
       ws.onclose = () => {
@@ -218,6 +219,17 @@
     }
   });
 
+  window.addEventListener('jarvis:subscribe', event => {
+    const detail = event.detail || {};
+    const allowed = ['BTC','ETH','SOL','DOGE','BNB','HYPE','XRP'];
+    state.markets = Array.isArray(detail.markets) ? detail.markets.filter(m => allowed.includes(m)) : ['BTC'];
+    if (!state.markets.length) state.markets = ['BTC'];
+    state.timeframe = detail.timeframe === '15m' ? '15m' : '5m';
+    const ws = state.socket;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({type:'market.subscribe', markets:state.markets, timeframe:state.timeframe}));
+    }
+  });
   window.addEventListener('resize', drawChart);
   $('modeIndicator').textContent = 'PAPER MODE · REAL-MONEY EXECUTION DISABLED';
   connect();

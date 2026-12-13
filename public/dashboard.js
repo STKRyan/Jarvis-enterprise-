@@ -18,7 +18,7 @@
   }
 
   function line(y, label, cls) {
-    return { y: Number(y), label, cls };
+    return { y: y == null ? NaN : Number(y), label, cls };
   }
 
   function drawChart() {
@@ -175,7 +175,8 @@
       const ws = new WebSocket(url);
       state.socket = ws;
       status('CONNECTING', 'warn');
-      ws.onopen = () => { state.reconnectDelay = 1000; status('CONNECTED · awaiting feed', 'good'); ws.send(JSON.stringify({type:'stream.resume', afterSequence:state.lastSequence})); };
+      ws.onopen = () => { state.reconnectDelay = 1000; status('CONNECTED · awaiting feed', 'good'); ws.send(JSON.stringify({type:'stream.resume', afterSequence:state.lastSequence}));
+        ws.send(JSON.stringify({type:'market.subscribe', markets:[$('marketLabel').textContent || 'BTC']})); };
       ws.onmessage = event => { try { handleMessage(JSON.parse(event.data)); } catch (_) { status('INVALID FEED MESSAGE', 'bad'); } };
       ws.onerror = () => status('FEED ERROR', 'bad');
       ws.onclose = () => {

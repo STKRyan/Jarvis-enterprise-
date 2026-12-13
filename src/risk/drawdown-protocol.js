@@ -18,7 +18,7 @@ function evaluateDrawdown({ equity, peakEquity, maxDrawdownPercent }) {
   };
 }
 
-function evaluateOneRProfitTake({ entryPrice, stopLoss, currentPrice, direction, remainingQuantity, alreadyTaken = false, fraction = DEFAULT_PARTIAL_TAKE_FRACTION }) {
+function evaluateOneRProfitTake({ positionId, entryPrice, stopLoss, currentPrice, direction, remainingQuantity, alreadyTaken = false, fraction = DEFAULT_PARTIAL_TAKE_FRACTION }) {
   const entry = Number(entryPrice), stop = Number(stopLoss), current = Number(currentPrice);
   const qty = Number(remainingQuantity), f = Number(fraction);
   if (![entry,stop,current,qty,f].every(Number.isFinite) || qty <= 0 || f <= 0 || f > 1 || entry === stop) {
@@ -34,6 +34,7 @@ function evaluateOneRProfitTake({ entryPrice, stopLoss, currentPrice, direction,
     oneRTarget,
     quantityToReduce: qty * f,
     fraction: f,
+    idempotencyKey: positionId ? String(positionId) + ':take-profit:1R:half' : null,
     requiresExecutionValidation: true,
     reason: 'one_r_target_reached_reduce_half_remaining_position'
   };

@@ -40,6 +40,10 @@ if ! node -e "const p=require('./package.json');process.exit(p.dependencies?.pg|
 fi
 ok "PostgreSQL driver is available."
 
+if [[ -f .env.example ]]; then
+  mkdir -p "$BACKUP_DIR"
+  cp -p .env.example "$BACKUP_DIR/.env.example"
+fi
 if [[ ! -f .env.example ]]; then
 cat > .env.example <<'ENV'
 # Placeholder values only. Set actual secrets in Render, never commit them.

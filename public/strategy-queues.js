@@ -70,13 +70,8 @@
       if(!id)return;
       signals[key]=[data,...signals[key].filter(x=>String(x.signalId||x.id)!==id)].slice(0,8);render();
     }
-    if(message.type==='strategy.outcome'){
-      const data=message.data||{},key=String(data.strategy||'').toLowerCase();
-      if(!STRATEGIES.includes(key)||!['win','loss','void'].includes(String(data.outcome||'').toLowerCase()))return;
-      const s=stats[key];if(data.persisted!==true)return;
-      if(data.outcome==='win')s.wins++;if(data.outcome==='loss')s.losses++;
-      s.closedTrades=s.wins+s.losses;s.winRate=s.closedTrades?100*s.wins/s.closedTrades:null;render();
-    }
+    // Individual outcome events never increment counters in the browser.
+    // Only strategy.performance snapshots from the persistent SQL view are authoritative.
     if(message.type==='strategy.performance'){
       const rows=Array.isArray(message.data)?message.data:[];
       rows.forEach(row=>{const key=String(row.strategy_key||row.strategy||'').toLowerCase();if(!STRATEGIES.includes(key))return;

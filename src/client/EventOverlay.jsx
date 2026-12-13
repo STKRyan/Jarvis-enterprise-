@@ -22,7 +22,7 @@ export default function EventOverlay() {
 
   useEffect(() => {
     localStorage.setItem("jarvis-alert-prefs",JSON.stringify(prefs));
-  },[]);
+  },[prefs]);
 
   useEffect(() => {
     let socket, retry, closed=false, delay=1000;

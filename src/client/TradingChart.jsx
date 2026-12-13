@@ -6,7 +6,7 @@ export const SUPPORTED_ASSETS = [
   "XRP/USDT", "AVAX/USDT", "DOGE/USDT"
 ];
 
-const chartTime = value => Math.floor(Number(value) / 1000);
+const chartTime = value => { const n = Number(value); return Math.floor(n > 1e12 ? n / 1000 : n); };
 
 export function TradingChart() {
   const [asset, setAsset] = useState(SUPPORTED_ASSETS[0]);
@@ -87,7 +87,7 @@ export function TradingChart() {
           time: chartTime(values[0]),
           open: values[1], high: values[2], low: values[3], close: values[4]
         });
-        setLastCandleAt(new Date(values[0]).toLocaleTimeString());
+        setLastCandleAt(new Date(values[0] > 1e12 ? values[0] : values[0] * 1000).toLocaleTimeString());
         setFeedStatus("LIVE");
       };
       socket.onerror = () => setFeedStatus("CONNECTION ERROR");

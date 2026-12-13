@@ -97,13 +97,42 @@ function evaluateSignal({ timeframe, candles: rawCandles, context = {}, weights 
   const stopDistance = Math.max(range * 1.5, entry * 0.001);
   const stop = direction === "UP" ? entry - stopDistance : entry + stopDistance;
   const target = direction === "UP" ? entry + stopDistance * 1.5 : entry - stopDistance * 1.5;
+  const brainScores = entries.map(({ name, confidence: brainConfidence, direction: brainDirection, weight }) => ({
+    name, confidence: brainConfidence, direction: brainDirection, weight
+  }));
+  const events = [];
+  const volumeRatio = Number(brains.momentum.evidence.volumeRatio);
+  if (Number.isFinite(volumeRatio) && volumeRatio >= 3) events.push({
+    type: "WHALE_VOLUME_SPIKE", priority: "HIGH", title: "Unusual volume spike",
+    message: `Observed volume is ${volumeRatio.toFixed(1)}× the recent four-candle average. Whale attribution is unconfirmed.`,
+    confidence: Math.min(0.99, 0.5 + volumeRatio / 20)
+  });
+  if (brains.liquidity.evidence.sweptHigh || brains.liquidity.evidence.sweptLow) events.push({
+    type: "LIQUIDITY_SWEEP", priority: "NORMAL", title: "Liquidity sweep detected",
+    message: brains.liquidity.evidence.sweptHigh ? "Price wicked above the prior candle high and closed back below it." : "Price wicked below the prior candle low and closed back above it.",
+    confidence: brains.liquidity.confidence
+  });
+  if (context.whaleCascadeDetected === true) events.push({
+    type: "WHALE_CASCADE", priority: "CRITICAL", title: "Whale cascade alert",
+    message: "A trusted upstream data adapter flagged a whale cascade. Verify source and liquidity before acting.",
+    confidence: Number(context.whaleCascadeConfidence) || null
+  });
+  if (context.rugPullDetected === true || (Array.isArray(context.riskFlags) && context.riskFlags.includes("RUG_PULL"))) events.push({
+    type: "RUG_PULL_WARNING", priority: "CRITICAL", title: "Critical rug-pull risk warning",
+    message: "An upstream risk detector flagged a possible rug-pull condition. Trading is vetoed pending verification.",
+    confidence: Number(context.rugPullConfidence) || null
+  });
+  if (approved) events.push({
+    type: "PAPER_SIGNAL", priority: "LOW", title: `${timeframe} paper signal: ${direction}`,
+    message: `Consensus approved a paper-only ${direction} setup at ${entry}.`, confidence
+  });
   return {
     timeframe, status: approved ? "PAPER_SIGNAL" : "NO_TRADE",
     direction: approved ? direction : "NO_TRADE", confidence, agreement,
     entryPrice: approved ? entry : null, initialStop: approved ? stop : null,
     takeProfit: approved ? target : null, trailingStop: approved ? stop : null,
     flipRisk: clamp(1 - agreement + (1 - confidence) * 0.5),
-    brains: entries, veto, candles, createdAt: new Date().toISOString(),
+    brains: entries, brainScores, events, veto, candles, createdAt: new Date().toISOString(),
     mode: "PAPER_ONLY", modelVersion: "jarvis-brains-v1"
   };
 }

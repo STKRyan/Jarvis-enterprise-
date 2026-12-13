@@ -1,7 +1,7 @@
 'use strict';
 
 const MARKET_TOPICS = new Set([
-  'market.snapshot','market.candles','market.orderbook','market.liquidity','market.phase','market.alert','strategy.signal'
+  'market.snapshot','market.candles','market.orderbook','market.liquidity','market.phase','market.alert','market.radar','strategy.signal'
 ]);
 
 function createMarketWebSocketServer({ httpServer, WebSocketServer, authenticateUpgrade, authorizeMarket, eventStore, heartbeatMs = 25000 }) {
@@ -20,15 +20,17 @@ function createMarketWebSocketServer({ httpServer, WebSocketServer, authenticate
     } catch (_) { return socket.destroy(); }
 
     wss.handleUpgrade(req, socket, head, ws => {
-      const client = { ws, userId: String(principal.userId), markets: new Set(), lastSequence: 0, isAlive: true };
+      const client = { ws, userId: String(principal.userId), markets: new Set(), timeframe: '5m', lastSequence: 0, isAlive: true };
       clients.set(ws, client);
       ws.on('pong', () => { client.isAlive = true; });
       ws.on('message', async raw => {
         let message;
         try { message = JSON.parse(raw.toString()); } catch (_) { return ws.close(1003, 'Invalid message'); }
         if (message.type === 'market.subscribe') {
-          const requested = Array.isArray(message.markets) ? message.markets.slice(0, 10) : [];
+          const requested = Array.isArray(message.markets) ? message.markets.slice(0, 7) : [];
           const allowed = [];
+          client.markets.clear();
+          client.timeframe = message.timeframe === '15m' ? '15m' : '5m';
           for (const market of requested) {
             if (typeof market === 'string' && await authorizeMarket(principal, market)) {
               client.markets.add(market); allowed.push(market);
@@ -62,7 +64,7 @@ function createMarketWebSocketServer({ httpServer, WebSocketServer, authenticate
     if (!MARKET_TOPICS.has(event.type)) throw new Error('Unsupported market topic');
     let count = 0;
     for (const client of clients.values()) {
-      if (client.markets.has(market) && send(client, { ...event, market })) count++;
+      if (client.markets.has(market) && (!event.timeframe || event.timeframe === client.timeframe) && send(client, { ...event, market })) count++;
     }
     return count;
   }

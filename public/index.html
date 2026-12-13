@@ -15,7 +15,7 @@
 .nav-tab.active{color:var(--cyan);border-color:#68deff88;box-shadow:0 0 16px #68deff18}
 .control-label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:9px;letter-spacing:.08em}
 .control-label select{background:#07101c;color:#e9f4ff;border:1px solid var(--line);border-radius:7px;padding:7px;max-width:150px;font:inherit}
-#marketSelect{min-width:120px}
+.market-picker{position:relative;color:var(--muted);font-size:9px;letter-spacing:.08em}.market-picker summary{cursor:pointer;border:1px solid var(--line);border-radius:7px;padding:8px 10px;list-style:none}.market-picker summary b{color:var(--cyan);margin-left:5px}.market-options{position:absolute;z-index:5;top:36px;left:0;display:grid;grid-template-columns:repeat(2,1fr);gap:8px;padding:12px;min-width:180px;background:#091522;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px #0009}.market-options label{display:flex;gap:6px;align-items:center;color:#dceeff}.market-options input{accent-color:#68deff}
 .radar-heading,.radar-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .radar-toolbar{justify-content:flex-start;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--muted);font-size:9px}
 .radar-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -40,7 +40,7 @@
 <nav class="app-nav" aria-label="JARVIS sections">
  <button type="button" class="nav-tab active" data-view="dashboardView">COMMAND</button>
  <button type="button" class="nav-tab" data-view="radarView">RADAR</button>
- <label class="control-label">MARKETS <select id="marketSelect" multiple size="1" aria-label="Select markets"><option selected>BTC</option><option>ETH</option><option>SOL</option><option>DOGE</option><option>BNB</option><option>HYPE</option><option>XRP</option></select></label>
+ <details class="market-picker"><summary>MARKETS <b id="marketSummary">BTC</b></summary><div class="market-options"><label><input type="checkbox" name="market" value="BTC" checked>BTC</label><label><input type="checkbox" name="market" value="ETH">ETH</label><label><input type="checkbox" name="market" value="SOL">SOL</label><label><input type="checkbox" name="market" value="DOGE">DOGE</label><label><input type="checkbox" name="market" value="BNB">BNB</label><label><input type="checkbox" name="market" value="HYPE">HYPE</label><label><input type="checkbox" name="market" value="XRP">XRP</label></div></details>
  <label class="control-label">TIMEFRAME <select id="timeframeSelect" aria-label="Select timeframe"><option>5m</option><option>15m</option></select></label>
  <label class="control-label">RISK <select id="riskLevelSelect" aria-label="Select risk level"><option value="moderate" selected>MODERATE</option><option value="low">LOW</option><option value="high">HIGH</option></select></label>
  <span id="riskControlStatus" class="section-tag">RISK PROFILE: SERVER VALIDATION REQUIRED</span>

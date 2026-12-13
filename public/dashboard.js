@@ -142,6 +142,7 @@
 
   function handleMessage(message) {
     if (!message || typeof message !== 'object') return;
+    if (window.JarvisStrategyQueues) window.JarvisStrategyQueues.handle(message);
     if (Number.isInteger(message.sequence)) {
       if (message.sequence <= state.lastSequence) return;
       state.lastSequence = message.sequence;

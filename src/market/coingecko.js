@@ -42,7 +42,7 @@ function apiConfig() {
 async function fetchPrices() {
   const { url, headers } = apiConfig();
   const ids = [...new Set(Object.values(COINS))].join(",");
-  const endpoint = new URL(`${url.replace(/\\/$/, "")}/simple/price`);
+  const endpoint = new URL(url.replace(/\/$/, "") + "/simple/price");
   endpoint.searchParams.set("ids", ids);
   endpoint.searchParams.set("vs_currencies", "usd");
   endpoint.searchParams.set("include_last_updated_at", "true");

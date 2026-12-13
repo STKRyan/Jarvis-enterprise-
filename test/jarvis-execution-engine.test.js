@@ -18,6 +18,7 @@ function setup(overrides = {}) {
     submitPaperOrder: async ({signal}) => ({tradeId: 'trade-' + signal.id, orderId: 'order-' + signal.id, status:'accepted'}),
     persistExecution: async record => saved.push(record),
     verifySettlement: async () => ({verified:false}),
+    getRiskProfile: async ({userId,accountId}) => ({userId,accountId,level:'moderate',maxRiskPercent:0.5,maxDailyDrawdownPercent:5,maxOpenPositions:2,mode:'paper'}),
     ...overrides
   });
   return { engine, saved, outcomes, outcomeStore };
@@ -37,7 +38,7 @@ test('isolates four strategy queues and validates both stop and target', () => {
 test('successful order submission is not counted as a win', async () => {
   const {engine, saved, outcomes} = setup();
   assert.equal(engine.enqueueSignal(signal()), true);
-  const result = await engine.executeNext('scalp', {userId:'u-1'});
+  const result = await engine.executeNext('scalp', {userId:'u-1',accountId:'a-1'});
   assert.equal(result.status, 'submitted');
   assert.equal(saved.length, 1);
   assert.equal(outcomes.length, 0);

@@ -2,6 +2,7 @@ const express = require("express");
 const path = require("path");
 const http = require("http");
 const marketStream = require("./src/market/stream");
+const coinGecko = require("./src/market/coingecko");
 const trading = require("./src/trading/engine");
 const store = require("./src/trading/store");
 const scheduler = require("./src/trading/scheduler");
@@ -21,7 +22,8 @@ app.get("/health", (req, res) => {
     tradingMode: "PAPER_ONLY",
     persistence: store.health(),
     engines: scheduler.status(),
-    marketStream: marketStream.status()
+    marketStream: marketStream.status(),
+    priceFeed: coinGecko.status()
   });
 });
 
@@ -76,7 +78,17 @@ async function start() {
   });
   const server = http.createServer(app);
   marketStream.attach(server);
-  server.listen(PORT, "0.0.0.0", () => console.log(`JARVIS Enterprises running on port ${PORT}`));
+  server.listen(PORT, "0.0.0.0", () => {
+    console.log(`JARVIS Enterprises running on port ${PORT}`);
+    coinGecko.start();
+  });
+  const shutdown = () => {
+    coinGecko.stop();
+    marketStream.close();
+    server.close(() => process.exit(0));
+  };
+  process.once("SIGTERM", shutdown);
+  process.once("SIGINT", shutdown);
 }
 start().catch(error => { console.error("JARVIS startup failed:", error); process.exit(1); });
 

@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check src/trading/engine.js && node --check src/trading/store.js && node --check src/trading/scheduler.js && node --check src/market/stream.js && node --check src/market/coingecko.js && node --check vite.config.js",
+    "check": "node --check server.js && node --check src/trading/engine.js && node --check src/trading/store.js && node --check src/trading/scheduler.js && node --check src/market/stream.js && node --check src/market/coingecko.js && node --check vite.config.js && node --check src/events/eventBus.js",
     "build": "vite build --config vite.config.js"
   },
   "dependencies": {

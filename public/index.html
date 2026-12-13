@@ -165,6 +165,15 @@
             border-bottom: 1px solid #1a2332;
             padding: 0.2rem 0;
         }
+.panel{border:1px solid var(--line);background:rgba(5,12,22,.78);padding:14px;margin:12px 16px;min-width:0}
+.panel-title{color:var(--neon-blue);font-weight:bold;letter-spacing:.08em;margin-bottom:10px}
+.control-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.control-row label{font-size:12px;color:#b8c8d8}
+.panel select,.panel input{width:auto;min-width:0;margin:0;padding:9px;background:#071321;border:1px solid var(--line);color:#fff}
+.panel button{background:#0b1b2b;color:var(--neon-blue);border:1px solid var(--line);padding:9px 12px;cursor:pointer}
+.panel button:disabled{opacity:.4;cursor:not-allowed}
+.muted{color:#91a0b4;font-size:11px}.position-row,.feed-row{border-top:1px solid rgba(104,222,255,.12);padding:9px 0;font-size:12px}
+.positive{color:#00d19a}.negative{color:#ff5570}
     </style>
 </head>
 <body>
@@ -216,6 +225,21 @@
 
             <div id="jarvis-chart-root" style="margin: 1rem; min-width: 0;"></div>
 
+<section class="panel" id="orderPanel">
+ <div class="panel-title">ORDER CONTROL · PAPER EXECUTION</div>
+ <div class="control-row"><button type="button" id="manualMode" class="active">MANUAL</button><button type="button" id="jarvisMode" disabled title="Autonomous execution awaits a validated OHLCV adapter">JARVIS AUTO · LOCKED</button><span class="pill">PAPER ONLY</span></div>
+ <div class="muted" id="modeNotice">Manual paper orders available. Autonomous Jarvis execution remains locked pending validated market data.</div>
+ <div class="control-row"><label>Market <select id="orderMarket"><option>BTC</option><option>ETH</option><option>SOL</option><option>BNB</option><option>XRP</option><option>AVAX</option><option>DOGE</option></select></label>
+ <label>Timeframe <select id="orderTimeframe"><option value="5m">5m</option><option value="15m">15m</option></select></label><label>Side <select id="orderSide"><option value="LONG">LONG</option><option value="SHORT">SHORT</option></select></label></div>
+ <div class="control-row"><label>Paper amount <select id="orderAmount"><option value="1">$1</option><option value="5" selected>$5</option><option value="10">$10</option></select></label>
+ <label>Entry price <input id="orderEntry" type="number" min="0" step="any" placeholder="Current spot price" style="width:170px"></label></div>
+ <div class="control-row"><span class="muted">Quick profit target</span><button type="button" class="targetPreset" data-target="0.5">+0.5%</button><button type="button" class="targetPreset" data-target="1">+1%</button><button type="button" class="targetPreset" data-target="2">+2%</button><span class="muted" id="targetPreview">Choose target after entry.</span></div>
+ <div class="control-row"><label>Stop loss <select id="stopPercent"><option value="0.5">0.5%</option><option value="1" selected>1%</option><option value="1.5">1.5%</option></select></label><button type="button" id="submitPaperOrder">PLACE PAPER ORDER</button></div>
+ <div id="orderMessage" class="muted" aria-live="polite"></div>
+ <div class="panel-title" style="margin-top:14px">SETUP TRIGGER CALLOUTS</div><div id="setupCallouts" class="muted">Waiting for a validated engine evaluation.</div>
+</section>
+<section class="panel"><div class="panel-title">POSITION TRACKER</div><div class="muted">Open paper positions · PnL uses latest CoinGecko spot observation.</div><div id="positionList" style="margin-top:8px">Loading paper positions…</div></section>
+<section class="panel"><div class="panel-title">JARVIS LIVE FEED · ANALYSIS & AUDIT</div><div id="feedStatus" class="muted">Connecting to event stream…</div><div id="jarvisFeed" style="max-height:260px;overflow:auto;margin-top:8px"></div></section>
             <div style="margin-top: 2rem; padding: 1rem; border: 1px solid var(--line);">
                 <div class="head">FIVE-CANDLE PROTOCOL</div>
                 <div style="color: var(--neon-purple); margin-top: 0.5rem;">
@@ -236,6 +260,17 @@
                 <div style="font-size:11px;color:#9aa9bb;margin-top:6px">Critical alerts override lower-priority notifications.</div>
             </div>
 
+<div class="ask">
+ <div class="candle-method">PAPER LEDGER & CUSTODY POLICY</div>
+ <div class="record-box" style="height:auto;overflow:visible">
+  <div>Ledger isolation: <b>SEPARATE PAPER LEDGER</b></div>
+  <div style="margin-top:6px">Proposed deposit cap: <b>$100–$200</b></div>
+  <div style="margin-top:6px">Withdrawal review: <b>Over $500 · HOLD</b></div>
+  <div style="margin-top:6px">Price validation: <b>DECENTRALIZED ORACLE REQUIRED</b></div>
+  <div style="margin-top:8px;color:#ffb347">CUSTODY STATUS: NOT IMPLEMENTED</div>
+  <div style="margin-top:6px">No deposits, withdrawals, custody balances, or oracle settlement are enabled. These are policy requirements only.</div>
+ </div>
+</div>
             <div class="ask">
                 <div>AUDIT LOG</div>
                 <div id="recordBox" class="record-box"></div>
@@ -293,6 +328,7 @@
         };
 
     </script>
+    <script src="/trading-console.js" defer></script>
     <script type="module" src="/assets/jarvis-chart.js"></script>
 </body>
 </html>

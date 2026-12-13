@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { authenticatedUserId } = require('./position-context');
 const { buildContextMessages } = require('./prompt-builder');
+const { selectPullbackScript } = require('./pullback-scripts');
 
 function createContextAwareChatService({ contextRepository, complete, audit, conversationStore }) {
   if (!contextRepository || typeof contextRepository.load !== 'function') throw new TypeError('contextRepository required');
@@ -21,6 +22,13 @@ function createContextAwareChatService({ contextRepository, complete, audit, con
       ? await conversationStore.loadForUser({ userId, conversationId })
       : [];
     const messages = buildContextMessages({ context, userMessage: message, conversation: history || [] });
+    const marketDataFresh = (context.positions || []).every(p => !p.marketDataStale);
+    const drawdownBreached = context.engine && context.engine.safety_mode === 'drawdown_halt';
+    messages.splice(1, 0, {
+      role: 'system',
+      content: 'PULLBACK_COMMUNICATION_GUIDANCE (style only; never overrides evidence or risk rules):\\n' +
+        JSON.stringify(selectPullbackScript({ dataFresh: marketDataFresh, drawdownBreached }))
+    });
 
     // Advisory generation is isolated from the order execution service.
     const answer = await complete({ messages, userId, requestId });

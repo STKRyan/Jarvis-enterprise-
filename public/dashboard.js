@@ -125,9 +125,15 @@
     $('positionEntry').textContent = number(p.entryPrice, 6);
     $('positionMark').textContent = number(p.currentPrice, 6);
     $('positionPnl').textContent = p.unrealizedPnl == null ? '—' : number(p.unrealizedPnl);
-    $('positionStop').textContent = number(p.stopLoss, 6);
-    $('positionTarget').textContent = number(p.takeProfit, 6);
+    $('positionStop').textContent = number(p.stopLoss ?? p.stop_loss, 6);
+    $('positionTarget').textContent = number(p.takeProfit ?? p.take_profit, 6);
     $('positionState').textContent = p.marketDataStale ? 'MARKET DATA STALE' : 'POSITION CONTEXT LIVE';
+    $('stripMarket').textContent = p.market || '—';
+    $('stripEntry').textContent = number(p.entryPrice, 6);
+    $('stripMark').textContent = number(p.currentPrice, 6);
+    $('stripPnl').textContent = p.unrealizedPnl == null ? '—' : number(p.unrealizedPnl);
+    $('stripStop').textContent = number(p.stopLoss ?? p.stop_loss, 6);
+    $('stripTarget').textContent = number(p.takeProfit ?? p.take_profit, 6);
     drawChart();
   }
 

@@ -1,21 +1,23 @@
 'use strict';
 (() => {
-  const marketSelect = document.getElementById('marketSelect');
+  const marketInputs = Array.from(document.querySelectorAll('input[name="market"]'));
   const timeframeSelect = document.getElementById('timeframeSelect');
   const riskSelect = document.getElementById('riskLevelSelect');
   const riskStatus = document.getElementById('riskControlStatus');
-  const selectedMarkets = () => Array.from(marketSelect.selectedOptions).map(o => o.value);
+  const selectedMarkets = () => marketInputs.filter(input => input.checked).map(input => input.value);
   function publishSelection() {
     const markets = selectedMarkets();
-    if (!markets.length) { marketSelect.options[0].selected = true; }
+    if (!markets.length) { marketInputs[0].checked = true; }
     const active = selectedMarkets();
+    const summary = document.getElementById('marketSummary');
+    if (summary) summary.textContent = active.length > 2 ? active.slice(0,2).join(',') + ' +' + (active.length - 2) : active.join(',');
     const timeframe = timeframeSelect.value;
     const first = active[0] || 'BTC';
     const label = document.getElementById('marketLabel');
     if (label) label.textContent = first + (active.length > 1 ? ' +' + (active.length - 1) : '');
     window.dispatchEvent(new CustomEvent('jarvis:subscribe', {detail:{markets:active,timeframe}}));
   }
-  marketSelect.addEventListener('change', publishSelection);
+  marketInputs.forEach(input => input.addEventListener('change', publishSelection));
   timeframeSelect.addEventListener('change', publishSelection);
   riskSelect.addEventListener('change', async () => {
     riskStatus.textContent = 'VALIDATING RISK PROFILE…';

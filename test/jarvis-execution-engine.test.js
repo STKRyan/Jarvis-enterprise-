@@ -51,12 +51,11 @@ test('unverified settlement cannot change persistent performance', async () => {
 });
 
 test('verified settlement is persisted through the idempotent outcome store', async () => {
-  const {outcomes, outcomeStore} = setup({
-    verifySettlement: async () => ({
-      verified:true,outcome:'win',settlementId:'settle-1',settlementSource:'exchange',
-      verifiedAt:'2026-12-13T00:00:00.000Z',settledAt:'2026-12-13T00:00:00.000Z',realizedPnl:1.2
-    })
-  });
+  const outcomes = [];
+  const outcomeStore = {
+    async recordVerifiedOutcome(input) { outcomes.push(input); return {inserted:true,outcome:input}; },
+    async getPerformance() { return []; }
+  };
   const engine = new JarvisExecutionEngine({
     outcomeStore,
     submitPaperOrder: async () => ({}),
@@ -68,5 +67,6 @@ test('verified settlement is persisted through the idempotent outcome store', as
   });
   const result = await engine.settleTrade({userId:'u-1',tradeId:'t-1',strategy:'scalp',settlementReference:'ref'});
   assert.equal(result.status, 'recorded');
-  assert.equal(outcomes.length, 0);
+  assert.equal(outcomes.length, 1);
+  assert.equal(outcomes[0].outcome, 'win');
 });

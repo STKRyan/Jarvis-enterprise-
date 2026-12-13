@@ -55,3 +55,24 @@ Express owns the HTTP server and the same-origin WebSocket endpoint. The CoinGec
 - Check live adapter state at `/health`, under `priceFeed`. WebSocket status is available under `marketStream`.
 
 The first candle appears after the first successful CoinGecko poll. There is no fabricated historical backfill. A provider error or stale response leaves the chart without new candles and is exposed through `/health`; it is not represented as a live feed.
+
+
+## Prioritized event and confidence overlay
+
+- `src/trading/engine.js` now returns an individual confidence/direction/weight score for each analytical brain, plus a separate consensus confidence and veto result.
+- Engine evaluations can emit `WHALE_VOLUME_SPIKE`, `LIQUIDITY_SWEEP`, `WHALE_CASCADE`, `RUG_PULL_WARNING`, and low-priority paper-signal events.
+- A whale-volume event means unusually high candle volume only; it does **not** prove whale attribution. Whale cascade and rug-pull warnings require explicit flags from a trusted upstream detector and are not inferred from CoinGecko spot prices.
+- `src/events/eventBus.js` provides an asynchronous bounded priority queue. CRITICAL events are dispatched before HIGH, NORMAL, and LOW events, with short duplicate suppression.
+- The Express WebSocket server exposes `/ws/events` for the UI event overlay. The existing `/ws/market` candle channel remains separate.
+- The React overlay includes per-market visual and voice preferences (stored in that browser), event-specific motion, a critical red rug-pull warning, and per-brain confidence bars. Voice alerts are off by default and require the user to enable them.
+- Priority-aware voice handling prevents a lower-priority alert from interrupting a higher-priority alert.
+
+### Important event-data boundaries
+
+The CoinGecko REST adapter supplies sampled USD spot-price observations only. It does not provide the order book, exchange-level trade flow, or verified whale wallet activity used to prove whale cascades or rug pulls. The current scheduler still waits for a validated OHLCV market-data adapter, so unattended autonomous scans and paper entries/exits are not active merely because the UI event overlay is connected. Event detections occur when the engine receives a valid evaluation request or a future validated scheduler adapter supplies candles/context.
+
+The displayed confidence scores are heuristic outputs from the current generic brain rules; they are not trained or statistically calibrated probabilities. King's proprietary five-candle rules remain unimplemented until their exact definitions are provided.
+
+### Paper ledger and money movement
+
+The current trade-record API is a paper-trade journal with a per-entry amount limit. It is not an internal matching engine, bank account, deposit/withdrawal system, or settlement oracle. No real deposits, betting, custody, or withdrawals are implemented. Any future live-money ledger or oracle settlement design requires separate legal, security, reconciliation, and provider verification before implementation.

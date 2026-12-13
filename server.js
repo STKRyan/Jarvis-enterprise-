@@ -53,14 +53,29 @@ app.get("/api/engine/stats", async (req, res) => {
   catch (error) { res.status(503).json({ error: "Statistics unavailable.", detail: error.message }); }
 });
 
+app.get("/api/paper/trades", async (req, res) => {
+  try {
+    const outcome = req.query.outcome ? String(req.query.outcome).toUpperCase() : null;
+    if (outcome && !["OPEN","WIN","LOSS","BREAKEVEN"].includes(outcome)) return res.status(400).json({ error: "Invalid outcome filter." });
+    res.json({ mode: "PAPER_ONLY", trades: await store.listTrades({ outcome, limit: req.query.limit }) });
+  } catch (error) { res.status(503).json({ error: "Paper positions unavailable." }); }
+});
 app.post("/api/paper/trades", async (req, res) => {
   try {
     const trade = req.body || {};
     if (!["5m", "15m"].includes(trade.timeframe)) return res.status(400).json({ error: "Invalid timeframe." });
     if (!/^[A-Z0-9_-]{2,20}$/.test(String(trade.market || ""))) return res.status(400).json({ error: "Invalid market." });
     if (!Number.isFinite(Number(trade.amount)) || Number(trade.amount) < 1 || Number(trade.amount) > 10) return res.status(400).json({ error: "Paper amount must be between $1 and $10." });
-    const saved = await store.recordTrade({ ...trade, outcome: trade.outcome || "OPEN", entryPrice: Number(trade.entryPrice), mode: "PAPER_ONLY" });
-    await store.audit("PAPER_TRADE_RECORDED", { timeframe: trade.timeframe, market: trade.market, outcome: trade.outcome || "OPEN", amount: trade.amount });
+    const side = String(trade.side || "").toUpperCase();
+    if (!["LONG","SHORT"].includes(side)) return res.status(400).json({ error: "Side must be LONG or SHORT." });
+    const entryPrice = Number(trade.entryPrice);
+    const takeProfit = trade.takeProfit == null ? null : Number(trade.takeProfit);
+    const stopLoss = trade.stopLoss == null ? null : Number(trade.stopLoss);
+    if (!Number.isFinite(entryPrice) || entryPrice <= 0) return res.status(400).json({ error: "Entry price must be positive." });
+    if (takeProfit !== null && (!Number.isFinite(takeProfit) || takeProfit <= 0)) return res.status(400).json({ error: "Take-profit price is invalid." });
+    if (stopLoss !== null && (!Number.isFinite(stopLoss) || stopLoss <= 0)) return res.status(400).json({ error: "Stop-loss price is invalid." });
+    const saved = await store.recordTrade({ ...trade, side, takeProfit, stopLoss, outcome: "OPEN", entryPrice, mode: "PAPER_ONLY" });
+    await store.audit("PAPER_TRADE_RECORDED", { timeframe: trade.timeframe, market: trade.market, side, outcome: "OPEN", amount: trade.amount, takeProfit, stopLoss });
     res.status(201).json({ ...saved, mode: "PAPER_ONLY" });
   } catch (error) { res.status(400).json({ error: error.message }); }
 });

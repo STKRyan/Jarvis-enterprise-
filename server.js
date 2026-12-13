@@ -6,6 +6,7 @@ const coinGecko = require("./src/market/coingecko");
 const trading = require("./src/trading/engine");
 const store = require("./src/trading/store");
 const scheduler = require("./src/trading/scheduler");
+const eventBus = require("./src/events/eventBus");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -23,7 +24,8 @@ app.get("/health", (req, res) => {
     persistence: store.health(),
     engines: scheduler.status(),
     marketStream: marketStream.status(),
-    priceFeed: coinGecko.status()
+    priceFeed: coinGecko.status(),
+    eventQueue: eventBus.status()
   });
 });
 
@@ -37,6 +39,7 @@ app.post("/api/engine/evaluate", async (req, res) => {
     if (!/^[A-Z0-9_-]{2,20}$/.test(String(market || ""))) return res.status(400).json({ error: "A valid market symbol is required." });
     const signal = trading.evaluateSignal({ timeframe, candles, context });
     const stored = await store.recordSignal(signal, market);
+    for (const event of signal.events || []) eventBus.enqueue({ ...event, market, timeframe, brainScores: signal.brainScores });
     await store.audit("SIGNAL_EVALUATED", { timeframe, market, status: signal.status, direction: signal.direction, confidence: signal.confidence, veto: signal.veto });
     res.json({ ...signal, signalId: stored.id, persisted: stored.persisted, mode: "PAPER_ONLY" });
   } catch (error) { res.status(400).json({ error: error.message }); }
@@ -74,7 +77,8 @@ async function start() {
   scheduler.start(async ({ timeframe, market, candles, context }) => {
     const signal = trading.evaluateSignal({ timeframe, candles, context });
     await store.recordSignal(signal, market);
-    await store.audit("SCHEDULED_SIGNAL_EVALUATED", { timeframe, market, status: signal.status });
+    for (const event of signal.events || []) eventBus.enqueue({ ...event, market, timeframe, brainScores: signal.brainScores });
+    await store.audit("SCHEDULED_SIGNAL_EVALUATED", { timeframe, market, status: signal.status, events: (signal.events || []).map(event => event.type) });
   });
   const server = http.createServer(app);
   marketStream.attach(server);

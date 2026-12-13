@@ -3,17 +3,80 @@
   "application": "JARVIS ENTERPRISES 3.0",
   "layout": {
     "type": "single-page-market-command",
-    "breakpoints": { "wide": 1440, "desktop": 1024, "tablet": 768, "mobile": 480 },
+    "breakpoints": {
+      "wide": 1440,
+      "desktop": 1024,
+      "tablet": 768,
+      "mobile": 480
+    },
     "regions": [
-      { "id": "topbar", "role": "global-status", "placement": "top", "height": "64px", "contains": ["brand", "connection-status", "market-selector", "timeframe-selector", "paper-mode-indicator", "account-menu"] },
-      { "id": "market-workspace", "role": "market-data", "placement": "main-left", "minWidth": "0", "grid": ["chart", "orderbook", "liquidity-heatmap"] },
-      { "id": "jarvis-dock", "role": "private-conversation", "placement": "main-right", "width": "360px", "sticky": true, "contains": ["position-context", "jarvis-assessment", "conversation", "message-composer"] },
-      { "id": "position-strip", "role": "risk-and-position", "placement": "bottom", "contains": ["open-position", "entry-price", "mark-price", "unrealized-pnl", "stop-loss", "take-profit", "drawdown-state", "execution-state"] }
+      {
+        "id": "topbar",
+        "role": "global-status",
+        "placement": "top",
+        "height": "64px",
+        "contains": [
+          "brand",
+          "connection-status",
+          "market-selector",
+          "timeframe-selector",
+          "paper-mode-indicator",
+          "account-menu"
+        ]
+      },
+      {
+        "id": "market-workspace",
+        "role": "market-data",
+        "placement": "main-left",
+        "minWidth": "0",
+        "grid": [
+          "chart",
+          "orderbook",
+          "liquidity-heatmap"
+        ]
+      },
+      {
+        "id": "jarvis-dock",
+        "role": "private-conversation",
+        "placement": "main-right",
+        "width": "360px",
+        "sticky": true,
+        "contains": [
+          "position-context",
+          "jarvis-assessment",
+          "conversation",
+          "message-composer"
+        ]
+      },
+      {
+        "id": "position-strip",
+        "role": "risk-and-position",
+        "placement": "bottom",
+        "contains": [
+          "open-position",
+          "entry-price",
+          "mark-price",
+          "unrealized-pnl",
+          "stop-loss",
+          "take-profit",
+          "drawdown-state",
+          "execution-state"
+        ]
+      }
     ],
     "marketGrid": {
       "columns": "minmax(0, 1fr) minmax(260px, 300px)",
       "rows": "minmax(360px, 1fr) minmax(180px, 240px)",
-      "areas": [["chart", "orderbook"], ["liquidity-heatmap", "orderbook"]]
+      "areas": [
+        [
+          "chart",
+          "orderbook"
+        ],
+        [
+          "liquidity-heatmap",
+          "orderbook"
+        ]
+      ]
     },
     "responsive": {
       "tablet": "jarvis-dock moves below market-workspace; orderbook becomes collapsible",
@@ -21,18 +84,91 @@
     }
   },
   "widgets": {
-    "chart": { "type": "live-candlestick", "dataSource": "market.candles", "overlays": ["entry", "stop-loss", "take-profit-1r", "take-profit-final"], "showSourceTimestamp": true },
-    "orderbook": { "type": "depth-ladder", "dataSource": "market.orderbook", "levels": 20, "showSpread": true, "showStaleState": true },
-    "liquidity-heatmap": { "type": "liquidity-intensity-map", "dataSource": "market.liquidity", "showSourceTimestamp": true },
-    "position-context": { "type": "authenticated-position-card", "dataSource": "account.positions", "userScope": "server-authenticated-user-only" },
-    "jarvis-assessment": { "type": "structured-advisory", "fields": ["position", "current-status", "thesis", "evidence", "risk", "assessment", "next-trigger", "execution-status"] }
+    "chart": {
+      "type": "live-candlestick",
+      "dataSource": "market.candles",
+      "overlays": [
+        "entry",
+        "stop-loss",
+        "take-profit-1r",
+        "take-profit-final"
+      ],
+      "showSourceTimestamp": true
+    },
+    "orderbook": {
+      "type": "depth-ladder",
+      "dataSource": "market.orderbook",
+      "levels": 20,
+      "showSpread": true,
+      "showStaleState": true
+    },
+    "liquidity-heatmap": {
+      "type": "liquidity-intensity-map",
+      "dataSource": "market.liquidity",
+      "showSourceTimestamp": true
+    },
+    "position-context": {
+      "type": "authenticated-position-card",
+      "dataSource": "account.positions",
+      "userScope": "server-authenticated-user-only"
+    },
+    "jarvis-assessment": {
+      "type": "structured-advisory",
+      "fields": [
+        "position",
+        "current-status",
+        "thesis",
+        "evidence",
+        "risk",
+        "assessment",
+        "next-trigger",
+        "execution-status"
+      ]
+    },
+    "radar": {
+      "type": "multi-asset-radar",
+      "dataSource": "market.radar",
+      "indicators": [
+        "RSI",
+        "TRAMA"
+      ],
+      "showSourceTimestamp": true,
+      "staleFeedWarning": true,
+      "controls": [
+        "zoom",
+        "pan"
+      ],
+      "noSyntheticData": true
+    }
   },
   "transport": {
     "protocol": "WebSocket",
     "endpoint": "/ws/market",
-    "marketTopics": ["market.snapshot", "market.candles", "market.orderbook", "market.liquidity", "market.phase", "market.alert"],
-    "privateTopics": ["account.position", "account.orders", "account.risk", "jarvis.message"],
-    "requirements": ["authenticate-upgrade", "server-authorized-subscriptions", "sequence-numbers", "persist-before-delivery", "acknowledgements", "reconnect-replay", "deduplication", "heartbeat", "stale-feed-indicator"],
+    "marketTopics": [
+      "market.snapshot",
+      "market.candles",
+      "market.orderbook",
+      "market.liquidity",
+      "market.phase",
+      "market.alert"
+    ],
+    "privateTopics": [
+      "account.position",
+      "account.orders",
+      "account.risk",
+      "jarvis.message"
+    ],
+    "requirements": [
+      "authenticate-upgrade",
+      "server-authorized-subscriptions",
+      "sequence-numbers",
+      "persist-before-delivery",
+      "acknowledgements",
+      "reconnect-replay",
+      "deduplication",
+      "heartbeat",
+      "stale-feed-indicator"
+    ],
     "latencyTargetMs": 250,
     "latencyTargetIsSla": false
   },
@@ -42,5 +178,43 @@
     "staleMarketDataBlocksNewAutonomousOrders": true,
     "safetyPauseRequiresManualRecovery": true,
     "chartOverlaysAreAdvisoryUntilExecutionConfirms": true
+  },
+  "marketUniverse": [
+    "BTC",
+    "ETH",
+    "SOL",
+    "DOGE",
+    "BNB",
+    "HYPE",
+    "XRP"
+  ],
+  "marketTimeframes": [
+    "5m",
+    "15m"
+  ],
+  "navigation": [
+    {
+      "id": "command",
+      "label": "COMMAND"
+    },
+    {
+      "id": "radar",
+      "label": "RADAR"
+    }
+  ],
+  "riskProfiles": {
+    "levels": [
+      "low",
+      "moderate",
+      "high"
+    ],
+    "enforcement": "server-authenticated-account-risk-settings",
+    "failClosed": true,
+    "requires": [
+      "authenticated-principal",
+      "account-risk-cap",
+      "daily-drawdown-limit",
+      "max-open-positions"
+    ]
   }
 }

@@ -29,15 +29,13 @@ The `feature/jarvis-3-engine-architecture` branch contains an additive paper-onl
 
 ### WebSocket feed contract
 
-The browser connects to the same Render host using `ws://` locally or `wss://` behind HTTPS. The server validates the asset and timeframe and initially reports `WAITING_FOR_MARKET_DATA_ADAPTER`. It deliberately does not fabricate candles.
+The browser connects to the same Render host using `ws://` locally or `wss://` behind HTTPS. The server validates the asset and timeframe, then reports that it is waiting for the first validated CoinGecko observation. The CoinGecko REST adapter polls all seven supported assets every 15 seconds and calls `publishCandle({ asset, timeframe, candle })` for both independent chart timeframes.
 
-A validated upstream market-data adapter must call `publishCandle({ asset, timeframe, candle })` from `src/market/stream.js` with:
-`candle = { timestamp, open, high, low, close }`.
-Timestamp may be Unix milliseconds or seconds. The adapter must normalize OHLC values, deduplicate updates, and only publish completed/valid market observations. No upstream provider is configured in this repository yet.
+Candles are sampled-price OHLC buckets derived from CoinGecko's timestamped USD spot-price observations. They are not exchange tick-level candles, and no historical candles are fabricated or backfilled. A stale or invalid response is rejected and the feed status/error is exposed by `/health`.
 
 ### Current integration boundary
 
-The repository's deployed page remains the existing static HTML dashboard; it does not yet contain a React/Vite application entry point mounting `TradingChart`. The component is committed as reusable source, not yet rendered in the deployed UI. Install dependencies with `npm install`; run `npm run check` for the configured Node syntax checks. Real-time chart candles will remain unavailable until a genuine data adapter is configured.
+The existing static HTML dashboard now contains a React mount point for `TradingChart`; Vite bundles the React component to `public/assets/jarvis-chart.js` during `npm run build`. Install dependencies with `npm install`, run `npm run check`, and run `npm run build` before deployment. The dashboard will receive new candles only after a successful CoinGecko poll.
 
 
 ## CoinGecko → Express → WebSocket → React chart

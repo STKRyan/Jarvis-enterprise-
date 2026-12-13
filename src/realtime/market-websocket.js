@@ -1,7 +1,7 @@
 'use strict';
 
 const MARKET_TOPICS = new Set([
-  'market.snapshot','market.candles','market.orderbook','market.liquidity','market.phase','market.alert'
+  'market.snapshot','market.candles','market.orderbook','market.liquidity','market.phase','market.alert','strategy.signal'
 ]);
 
 function createMarketWebSocketServer({ httpServer, WebSocketServer, authenticateUpgrade, authorizeMarket, eventStore, heartbeatMs = 25000 }) {

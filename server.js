@@ -1,24 +1,78 @@
-
 const express = require("express");
 const path = require("path");
+const trading = require("./src/trading/engine");
+const store = require("./src/trading/store");
+const scheduler = require("./src/trading/scheduler");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-
-// Serve website static files
+app.disable("x-powered-by");
+app.use(express.json({ limit: "256kb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
-app.get('/', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'index.html')); });
+app.get("/", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
-// Health check
 app.get("/health", (req, res) => {
   res.json({
     status: "online",
-    service: "JARVIS Enterprises"
+    service: "JARVIS Enterprises",
+    tradingMode: "PAPER_ONLY",
+    persistence: store.health(),
+    engines: scheduler.status()
   });
 });
 
-// Start server
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`JARVIS Enterprises running on port ${PORT}`);
+app.get("/api/engine/status", (req, res) => {
+  res.json({ mode: "PAPER_ONLY", engines: scheduler.status(), brains: trading.BRAIN_NAMES, vetoBrain: "independent" });
 });
+
+app.post("/api/engine/evaluate", async (req, res) => {
+  try {
+    const { timeframe, market, candles, context = {} } = req.body || {};
+    if (!/^[A-Z0-9_-]{2,20}$/.test(String(market || ""))) return res.status(400).json({ error: "A valid market symbol is required." });
+    const signal = trading.evaluateSignal({ timeframe, candles, context });
+    const stored = await store.recordSignal(signal, market);
+    await store.audit("SIGNAL_EVALUATED", { timeframe, market, status: signal.status, direction: signal.direction, confidence: signal.confidence, veto: signal.veto });
+    res.json({ ...signal, signalId: stored.id, persisted: stored.persisted, mode: "PAPER_ONLY" });
+  } catch (error) { res.status(400).json({ error: error.message }); }
+});
+
+app.get("/api/engine/stats", async (req, res) => {
+  const timeframe = req.query.timeframe;
+  const market = String(req.query.market || "BTC").toUpperCase();
+  if (!["5m", "15m"].includes(timeframe) || !/^[A-Z0-9_-]{2,20}$/.test(market)) return res.status(400).json({ error: "Use timeframe=5m|15m and a valid market." });
+  try { res.json(await store.stats(timeframe, market)); }
+  catch (error) { res.status(503).json({ error: "Statistics unavailable.", detail: error.message }); }
+});
+
+app.post("/api/paper/trades", async (req, res) => {
+  try {
+    const trade = req.body || {};
+    if (!["5m", "15m"].includes(trade.timeframe)) return res.status(400).json({ error: "Invalid timeframe." });
+    if (!/^[A-Z0-9_-]{2,20}$/.test(String(trade.market || ""))) return res.status(400).json({ error: "Invalid market." });
+    if (!Number.isFinite(Number(trade.amount)) || Number(trade.amount) < 1 || Number(trade.amount) > 10) return res.status(400).json({ error: "Paper amount must be between $1 and $10." });
+    const saved = await store.recordTrade({ ...trade, outcome: trade.outcome || "OPEN", entryPrice: Number(trade.entryPrice), mode: "PAPER_ONLY" });
+    await store.audit("PAPER_TRADE_RECORDED", { timeframe: trade.timeframe, market: trade.market, outcome: trade.outcome || "OPEN", amount: trade.amount });
+    res.status(201).json({ ...saved, mode: "PAPER_ONLY" });
+  } catch (error) { res.status(400).json({ error: error.message }); }
+});
+
+app.use((err, req, res, next) => {
+  console.error("JARVIS request error:", err.message);
+  res.status(500).json({ error: "Internal server error." });
+});
+
+async function start() {
+  const persisted = await store.initialize();
+  if (!persisted) console.warn("JARVIS persistence warning:", store.health().warning);
+  // Schedulers remain idle until a validated market-data adapter is registered.
+  scheduler.start(async ({ timeframe, market, candles, context }) => {
+    const signal = trading.evaluateSignal({ timeframe, candles, context });
+    await store.recordSignal(signal, market);
+    await store.audit("SCHEDULED_SIGNAL_EVALUATED", { timeframe, market, status: signal.status });
+  });
+  app.listen(PORT, "0.0.0.0", () => console.log(`JARVIS Enterprises running on port ${PORT}`));
+}
+start().catch(error => { console.error("JARVIS startup failed:", error); process.exit(1); });
+
+module.exports = app;

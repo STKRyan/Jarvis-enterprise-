@@ -60,9 +60,16 @@ function createPositionContextRepository({ db, marketData, clock = () => new Dat
         : (p.unrealized_pnl == null ? null : Number(p.unrealized_pnl));
       const quoteTime = quote && quote.observedAt ? new Date(quote.observedAt) : null;
       const ageMs = quoteTime && Number.isFinite(quoteTime.getTime()) ? Math.max(0, now - quoteTime) : null;
+      const stop = Number(p.stop_loss);
+      const oneR = Number.isFinite(entry) && Number.isFinite(stop)
+        ? (p.direction === 'short' || p.direction === 'down' ? entry - (stop - entry) : entry + (entry - stop))
+        : null;
       return {
         ...p,
         entryPrice: Number.isFinite(entry) ? entry : null,
+        stopLoss: Number.isFinite(stop) ? stop : null,
+        takeProfit: p.take_profit == null ? null : Number(p.take_profit),
+        takeProfit1R: oneR,
         averageEntryPrice: Number.isFinite(entry) ? entry : null,
         quantity: Number.isFinite(qty) ? qty : null,
         currentPrice: price,

@@ -28,6 +28,8 @@ function buildContextMessages({ context, userMessage, conversation = [] }) {
     positionState: context.positionState,
     verifiedPositions: context.positions,
     activeStrategyRules: context.strategies,
+    pendingAndPartialOrders: context.orders,
+    recentTradeEvents: context.recentTradeEvents,
     executionAndSafetyState: context.engine,
     recentPositionAlerts: context.recentAlerts,
     dataQuality: context.dataQuality

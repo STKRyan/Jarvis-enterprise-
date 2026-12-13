@@ -16,7 +16,7 @@ function validateCandles(input) {
     }
     return { timestamp: Number(c.timestamp), open: values[0], high: values[1], low: values[2], close: values[3], volume: values[4] };
   });
-  if (candles.some((c, i) => i && (!Number.isFinite(c.timestamp) || c.timestamp <= candles[i - 1].timestamp))) {
+  if (candles.some((c, i) => !Number.isFinite(c.timestamp) || (i > 0 && c.timestamp <= candles[i - 1].timestamp))) {
     throw new Error("Candle timestamps must be finite and strictly increasing.");
   }
   return candles;

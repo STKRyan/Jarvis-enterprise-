@@ -57,3 +57,15 @@ test('adverse liquidity conditions trigger protective reassessment only', () => 
   assert.equal(result.assessment, 'protect_position_and_reassess');
   assert.equal(result.executionStatus, 'analysis_only');
 });
+
+test('strategy conflicts and safety pauses fail closed', () => {
+  const { evaluateStrategyPolicy } = require('../src/context/strategy-policy');
+  const result = evaluateStrategyPolicy({
+    requestedAction:'increase', position:{ averageEntryPrice:100 },
+    strategy:{ rules:{ allowAddingToPosition:false }, risk_limits:{} },
+    engine:{ safety_mode:'paused', autonomous_execution:false }
+  });
+  assert.equal(result.allowedForAdvisory, false);
+  assert.ok(result.reasons.includes('strategy_disallows_adding'));
+  assert.ok(result.reasons.includes('execution_restricted_or_manual'));
+});

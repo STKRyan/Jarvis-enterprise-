@@ -21,7 +21,7 @@ function evaluateDrawdown({ equity, peakEquity, maxDrawdownPercent }) {
 function evaluateOneRProfitTake({ positionId, entryPrice, stopLoss, currentPrice, direction, remainingQuantity, alreadyTaken = false, fraction = DEFAULT_PARTIAL_TAKE_FRACTION }) {
   const entry = Number(entryPrice), stop = Number(stopLoss), current = Number(currentPrice);
   const qty = Number(remainingQuantity), f = Number(fraction);
-  if (![entry,stop,current,qty,f].every(Number.isFinite) || qty <= 0 || f <= 0 || f > 1 || entry === stop) {
+  if (typeof positionId !== 'string' || !positionId || ![entry,stop,current,qty,f].every(Number.isFinite) || qty <= 0 || f <= 0 || f > 1 || entry === stop) {
     return { action: 'NO_ACTION', reason: 'invalid_or_missing_position_risk_inputs' };
   }
   if (alreadyTaken) return { action: 'NO_ACTION', reason: 'one_r_partial_profit_already_recorded' };

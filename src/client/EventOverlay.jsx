@@ -12,9 +12,9 @@ const styleByPriority = p => p === "CRITICAL" ? { borderColor:"#ff3158", color:"
 export default function EventOverlay() {
   const [prefs,setPrefs] = useState(readPrefs);
   const [events,setEvents] = useState([]);
-  const [soundEnabled,setSoundEnabled] = useState(false);
   const [lastStatus,setLastStatus] = useState("CONNECTING");
   const [settingsOpen,setSettingsOpen] = useState(false);
+  const [brainScores,setBrainScores] = useState([]);
   const prefsRef = useRef(prefs);
   useEffect(()=>{prefsRef.current=prefs;},[prefs]);
   const visibleEvents = useMemo(() => events.slice(0,4),[events]);
@@ -35,6 +35,7 @@ export default function EventOverlay() {
         if(item.type!=="jarvis_event") return;
         const event=item.event;
         setEvents(current=>[event,...current].slice(0,12));
+        if (Array.isArray(event.brainScores) && event.brainScores.length) setBrainScores(event.brainScores);
         const pref=prefsRef.current[event.market] || {visual:true,voice:false};
         if(pref.voice && "speechSynthesis" in window) {
           try {
@@ -67,19 +68,25 @@ export default function EventOverlay() {
       </div>)}
       <p style={{fontSize:11,color:"#91a0b4",marginTop:8}}>Voice is opt-in per market. Browser audio requires user permission/interaction.</p>
     </div>}
+    {brainScores.length>0 && <div style={{marginTop:12,padding:12,border:"1px solid #29465b",background:"#07111d"}}>
+      <strong style={{color:"#9d4edd",fontSize:12}}>EIGHT-BRAIN CONFIDENCE · LATEST EVALUATION</strong>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8,marginTop:8}}>
+        {brainScores.map(brain=><div key={brain.name} style={{fontSize:11}}><div style={{display:"flex",justifyContent:"space-between",gap:4}}><span>{brain.name}</span><b>{(Number(brain.confidence||0)*100).toFixed(0)}%</b></div><div style={{height:4,background:"#1b2b3d",marginTop:4}}><div style={{height:4,width:(Math.max(0,Math.min(1,Number(brain.confidence||0)))*100)+"%",background:brain.direction==="UP"?"#00c087":brain.direction==="DOWN"?"#ff5570":"#9d4edd"}}/></div><span style={{color:"#91a0b4"}}>{brain.direction}</span></div>)}
+      </div>
+    </div>}
     <div aria-live="polite" style={{display:"grid",gap:8,marginTop:10}}>
       {visibleEvents.map(event=>{
         const pref=prefs[event.market] || {visual:true};
         if(!pref.visual) return null;
         return <div key={event.id} className={event.priority==="CRITICAL"?"jarvis-alert-critical":event.priority==="HIGH"?"jarvis-alert-high":"jarvis-alert-normal"}
           style={{border:"1px solid",...styleByPriority(event.priority),padding:"10px 12px",background:"rgba(3,8,15,.94)",boxShadow:event.priority==="CRITICAL"?"0 0 24px rgba(255,49,88,.25)":"none"}}>
-          <div style={{display:"flex",justifyContent:"space-between",gap:8,fontSize:11}}><b>{event.priority} · {event.title}</b><span>{event.market} {event.timeframe||""}</span></div>
+          <div style={{display:"flex",justifyContent:"space-between",gap:8,fontSize:11}}><b>{event.type==="LIQUIDITY_SWEEP"?"🪙":event.type==="RUG_PULL_WARNING"?"⚠️":event.type==="WHALE_CASCADE"?"🐋":"◆"} {event.priority} · {event.title}</b><span>{event.market} {event.timeframe||""}</span></div>
           <div style={{fontSize:12,color:"#dce8f4",marginTop:4}}>{event.message}</div>
           {event.confidence!==null&&<div style={{fontSize:10,marginTop:5}}>Consensus confidence: {(event.confidence*100).toFixed(1)}%</div>}
         </div>;
       })}
     </div>
-    <style>{`@keyframes jarvisPulse{0%,100%{opacity:1}50%{opacity:.72}} .jarvis-alert-critical{animation:jarvisPulse .8s infinite} @media(prefers-reduced-motion:reduce){.jarvis-alert-critical{animation:none}}`}</style>
+    <style>{`@keyframes jarvisPulse{0%,100%{opacity:1}50%{opacity:.72}} @keyframes jarvisSweep{0%{transform:translateY(-12px);opacity:0}25%{opacity:1}100%{transform:translateY(12px);opacity:.2}} .jarvis-alert-critical{animation:jarvisPulse .8s infinite} .jarvis-alert-normal{position:relative} .jarvis-alert-normal:after{content:"🪙  🪙  🪙";display:block;letter-spacing:12px;animation:jarvisSweep 1.2s ease-in-out infinite alternate;color:#f2c14e} @media(prefers-reduced-motion:reduce){.jarvis-alert-critical,.jarvis-alert-normal:after{animation:none}}`}</style>
   </div>;
 }
 const btn={background:"#101d2b",color:"#68deff",border:"1px solid #29465b",padding:"7px 10px",cursor:"pointer"};

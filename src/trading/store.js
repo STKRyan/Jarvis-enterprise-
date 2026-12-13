@@ -55,7 +55,22 @@ async function recordTrade(trade) {
       [trade.signalId || null, trade.timeframe, trade.market, trade.outcome, trade.entryPrice, trade.exitPrice ?? null, trade.pnl ?? null, trade.fees || 0, payload, trade.outcome === "OPEN" ? null : new Date()]);
     return { id: q.rows[0].id, persisted: true };
   }
-  memory.trades.push(payload); return { id: null, persisted: false };
+  payload.id = `paper_${Date.now()}_${memory.trades.length+1}`;
+  memory.trades.push(payload); return { id: payload.id, persisted: false };
+}
+async function listTrades({ outcome = null, limit = 100 } = {}) {
+  const safeLimit = Math.max(1, Math.min(250, Number(limit) || 100));
+  if (pool) {
+    const q = await pool.query(
+      "SELECT id, timeframe, market, outcome, entry_price, exit_price, pnl, payload, closed_at FROM jarvis_engine_trades WHERE ($1::text IS NULL OR outcome=$1) ORDER BY id DESC LIMIT $2",
+      [outcome, safeLimit]
+    );
+    return q.rows.map(row => ({
+      id: row.id, ...row.payload, outcome: row.outcome,
+      entryPrice: row.entry_price, exitPrice: row.exit_price, pnl: row.pnl, closedAt: row.closed_at
+    }));
+  }
+  return memory.trades.filter(t => !outcome || t.outcome === outcome).slice(-safeLimit).reverse();
 }
 async function audit(event, payload = {}) {
   if (pool) await pool.query("INSERT INTO jarvis_engine_audit(event,payload) VALUES($1,$2)", [event, payload]);
@@ -77,4 +92,4 @@ async function stats(timeframe, market) {
   return { timeframe, market, sample, wins, losses, open: trades.filter(t => t.outcome === "OPEN").length, winRate: sample ? wins / sample : null, statisticallyUsable: sample >= 30, persistence: "memory-only" };
 }
 function health() { return { connected: ready, persistence: ready ? "postgres" : "memory-only", warning: initError }; }
-module.exports = { initialize, recordSignal, recordTrade, audit, stats, health };
+module.exports = { initialize, recordSignal, recordTrade, listTrades, audit, stats, health };

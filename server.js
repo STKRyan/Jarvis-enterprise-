@@ -1,5 +1,7 @@
 const express = require("express");
 const path = require("path");
+const http = require("http");
+const marketStream = require("./src/market/stream");
 const trading = require("./src/trading/engine");
 const store = require("./src/trading/store");
 const scheduler = require("./src/trading/scheduler");
@@ -18,7 +20,8 @@ app.get("/health", (req, res) => {
     service: "JARVIS Enterprises",
     tradingMode: "PAPER_ONLY",
     persistence: store.health(),
-    engines: scheduler.status()
+    engines: scheduler.status(),
+    marketStream: marketStream.status()
   });
 });
 
@@ -71,7 +74,9 @@ async function start() {
     await store.recordSignal(signal, market);
     await store.audit("SCHEDULED_SIGNAL_EVALUATED", { timeframe, market, status: signal.status });
   });
-  app.listen(PORT, "0.0.0.0", () => console.log(`JARVIS Enterprises running on port ${PORT}`));
+  const server = http.createServer(app);
+  marketStream.attach(server);
+  server.listen(PORT, "0.0.0.0", () => console.log(`JARVIS Enterprises running on port ${PORT}`));
 }
 start().catch(error => { console.error("JARVIS startup failed:", error); process.exit(1); });
 

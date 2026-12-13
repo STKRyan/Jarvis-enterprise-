@@ -123,10 +123,13 @@
     state.position = p;
     $('positionMarket').textContent = p.market || '—';
     $('positionEntry').textContent = number(p.entryPrice, 6);
+    $('chartEntry').textContent = number(p.entryPrice, 6);
     $('positionMark').textContent = number(p.currentPrice, 6);
     $('positionPnl').textContent = p.unrealizedPnl == null ? '—' : number(p.unrealizedPnl);
     $('positionStop').textContent = number(p.stopLoss ?? p.stop_loss, 6);
+    $('chartStop').textContent = number(p.stopLoss ?? p.stop_loss, 6);
     $('positionTarget').textContent = number(p.takeProfit ?? p.take_profit, 6);
+    $('chartTarget').textContent = number(p.takeProfit ?? p.take_profit, 6);
     $('positionState').textContent = p.marketDataStale ? 'MARKET DATA STALE' : 'POSITION CONTEXT LIVE';
     $('stripMarket').textContent = p.market || '—';
     $('stripEntry').textContent = number(p.entryPrice, 6);

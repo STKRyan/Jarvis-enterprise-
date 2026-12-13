@@ -10,6 +10,7 @@ class JarvisExecutionEngine {
     submitPaperOrder,
     persistExecution,
     verifySettlement,
+    getRiskProfile,
     maxQueueSize = 100,
     priceTolerance = 1e-6
   } = {}) {
@@ -27,6 +28,7 @@ class JarvisExecutionEngine {
     this.submitPaperOrder = submitPaperOrder;
     this.persistExecution = persistExecution;
     this.verifySettlement = verifySettlement;
+    this.getRiskProfile = typeof getRiskProfile === 'function' ? getRiskProfile : null;
     this.maxQueueSize = maxQueueSize;
     this.priceTolerance = priceTolerance;
     this.queues = Object.fromEntries(STRATEGIES.map(key => [key, []]));
@@ -75,15 +77,26 @@ class JarvisExecutionEngine {
 
   async executeNext(type, { userId, accountId } = {}) {
     if (!STRATEGIES.includes(type)) throw new TypeError('Unknown strategy queue');
-    if (!userId) throw new TypeError('authenticated userId is required');
+    if (!userId || !accountId) throw new TypeError('authenticated userId and accountId are required');
     const signal = this.queues[type].shift();
     if (!signal) return { status: 'empty' };
     if (this.inFlight.has(signal.id)) return { status: 'already_processing', signalId: signal.id };
     this.inFlight.add(signal.id);
 
     try {
+      if (!this.getRiskProfile) {
+        this.queues[type].unshift(signal);
+        return { status: 'risk_profile_unavailable', signalId: signal.id };
+      }
+      const riskProfile = await this.getRiskProfile({ userId, accountId });
+      if (!riskProfile || riskProfile.userId !== userId || riskProfile.accountId !== accountId ||
+          riskProfile.mode !== 'paper' || !Number.isFinite(riskProfile.maxRiskPercent) ||
+          !Number.isFinite(riskProfile.maxDailyDrawdownPercent) || !Number.isInteger(riskProfile.maxOpenPositions)) {
+        this.queues[type].unshift(signal);
+        return { status: 'risk_profile_invalid', signalId: signal.id };
+      }
       const execution = await this.submitPaperOrder({
-        userId, accountId, signal, mode: 'paper',
+        userId, accountId, signal, riskProfile, mode: 'paper',
         risk: { stop: signal.stop, target: signal.target, stopAtr: signal.stopAtr, targetR: signal.targetR }
       });
       if (!execution || !execution.tradeId || !execution.orderId) {
@@ -93,7 +106,7 @@ class JarvisExecutionEngine {
         userId, tradeId: execution.tradeId, orderId: execution.orderId,
         signalId: signal.id, strategy: type, direction: signal.direction,
         entry: signal.entry, stop: signal.stop, target: signal.target,
-        status: execution.status || 'submitted', mode: 'paper'
+        status: execution.status || 'submitted', riskLevel: riskProfile.level, riskProfile, mode: 'paper'
       });
       return { status: 'submitted', signalId: signal.id, tradeId: execution.tradeId, orderId: execution.orderId };
     } catch (error) {

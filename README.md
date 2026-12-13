@@ -76,3 +76,17 @@ The displayed confidence scores are heuristic outputs from the current generic b
 ### Paper ledger and money movement
 
 The current trade-record API is a paper-trade journal with a per-entry amount limit. It is not an internal matching engine, bank account, deposit/withdrawal system, or settlement oracle. No real deposits, betting, custody, or withdrawals are implemented. Any future live-money ledger or oracle settlement design requires separate legal, security, reconciliation, and provider verification before implementation.
+
+
+## Paper order panel, position tracker, and custody policy display
+- The dashboard now provides manual paper orders with market/timeframe/side selection, $1/$5/$10 paper sizing, editable entry price, quick take-profit presets, and stop-loss presets.
+- The JARVIS autonomous toggle is visibly locked until a validated OHLCV market-data adapter is connected and the independent 5m/15m schedulers can safely evaluate live market candles.
+- Open paper positions are available from `GET /api/paper/trades?outcome=OPEN`; the dashboard calculates indicative unrealized PnL from the latest CoinGecko USD spot observation. This is a paper notional estimate, not an exchange fill or realized PnL.
+- The Jarvis feed listens to the existing `/ws/events` stream and displays analysis, risk and paper-signal events as they arrive.
+- The custody panel documents the requested policy proposal: a deposit cap in the $100–$200 range, manual withdrawal hold review above $500, isolated internal ledgers, and decentralized oracle validation before any future balance update.
+- Custody remains deliberately unimplemented: no deposits, withdrawals, user cash balances, real-money bets, or Chainlink integration exist. The displayed policy is not an active funds-control mechanism.
+
+### Paper order boundaries
+- Paper orders are capped at $10 per entry by the existing API. They are stored in the separate JARVIS paper-trade table/memory store.
+- The current position tracker is read-only after order creation; it does not auto-close positions or execute stops/targets. Target and stop values are recorded as paper reference levels only.
+- CoinGecko spot prices are used only for indicative display calculations. They are not used to settle or update any cash balance.

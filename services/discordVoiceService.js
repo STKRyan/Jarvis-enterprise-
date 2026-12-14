@@ -308,7 +308,7 @@ class DiscordVoiceService extends EventEmitter {
       channelId: channel.id,
       guildId: guild.id,
       adapterCreator: guild.voiceAdapterCreator,
-      selfDeaf: true,
+      selfDeaf: false,
       selfMute: false,
     });
     this.connection.subscribe(this.player);

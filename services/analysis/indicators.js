@@ -2,12 +2,8 @@
 
 const { RSI, SMA, EMA } = require("technicalindicators");
 
-function finiteValues(values) {
-  return values.map(Number).filter(Number.isFinite);
-}
-
-function align(values, output, offset) {
-  const result = Array(values.length).fill(null);
+function align(output, length, offset) {
+  const result = Array(length).fill(null);
   output.forEach((value, index) => {
     const target = index + offset;
     if (target < result.length) result[target] = Number.isFinite(value) ? value : null;
@@ -20,7 +16,7 @@ function rsi(values, period = 14) {
   if (clean.length <= period || clean.some(value => !Number.isFinite(value))) {
     return Array(clean.length).fill(null);
   }
-  return align(clean, RSI.calculate({ period, values: clean }), period);
+  return align(RSI.calculate({ period, values: clean }), clean.length, period);
 }
 
 function movingAverage(values, period, calculator) {
@@ -28,7 +24,7 @@ function movingAverage(values, period, calculator) {
   if (clean.length < period || clean.some(value => !Number.isFinite(value))) {
     return Array(clean.length).fill(null);
   }
-  return align(clean, calculator.calculate({ period, values: clean }), period - 1);
+  return align(calculator.calculate({ period, values: clean }), clean.length, period - 1);
 }
 
 function sma(values, period = 20) {
@@ -41,9 +37,9 @@ function ema(values, period = 20) {
 
 function percentRank(values, period = 100) {
   return values.map((value, index) => {
-    if (!Number.isFinite(value) || index < period) return null;
-    const window = values.slice(index - period, index).filter(Number.isFinite);
-    if (window.length !== period) return null;
+    if (value === null || value === undefined || !Number.isFinite(value) || index < period) return null;
+    const window = values.slice(index - period, index);
+    if (window.some(item => item === null || item === undefined || !Number.isFinite(item))) return null;
     const below = window.filter(item => item < value).length;
     const equal = window.filter(item => item === value).length;
     return ((below + equal * 0.5) / period) * 100;
@@ -73,7 +69,9 @@ function connorsRsi(closes, options = {}) {
   const ranks = percentRank(oneDayReturns, rankPeriod);
   return closes.map((_, index) => {
     const parts = [priceRsi[index], streakRsi[index], ranks[index]];
-    return parts.every(Number.isFinite) ? parts.reduce((sum, item) => sum + item, 0) / 3 : null;
+    return parts.every(value => typeof value === "number" && Number.isFinite(value))
+      ? parts.reduce((sum, item) => sum + item, 0) / 3
+      : null;
   });
 }
 

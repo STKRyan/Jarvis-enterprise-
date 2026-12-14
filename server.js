@@ -1,12 +1,36 @@
 
 const express = require("express");
 const path = require("path");
+const crypto = require("node:crypto");
+const { DiscordVoiceService } = require("./services/discordVoiceService");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 // Serve website static files
+app.use(express.json({ limit: "32kb" }));
 app.use(express.static(path.join(__dirname, "public")));
+
+// The trading worker posts adjudicated signal events here. This web process only
+// relays confirmed signals to Discord; it does not calculate or execute trades.
+const discordVoice = new DiscordVoiceService();
+void discordVoice.start().catch(error => console.error("[discord-voice] startup failed:", error.message));
+
+discordVoice.on("ready", () => console.log("[discord-voice] connected"));
+discordVoice.on("disabled", reason => console.log("[discord-voice] disabled:", reason));
+discordVoice.on("disconnected", () => console.warn("[discord-voice] disconnected; restart service to reconnect"));
+discordVoice.on("error", error => console.error("[discord-voice] error:", error.message));
+
+app.post("/api/internal/signals", (req, res) => {
+  const expected = process.env.JARVIS_SIGNAL_WEBHOOK_TOKEN || "";
+  const supplied = String(req.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  if (!expected || supplied.length !== expected.length ||
+      !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+  const accepted = discordVoice.publishSignal(req.body);
+  return res.status(accepted ? 202 : 200).json({ accepted, reason: accepted ? "queued" : "not_eligible_or_duplicate" });
+});
 
 app.get('/', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'index.html')); });
 

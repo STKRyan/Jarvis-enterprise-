@@ -4,6 +4,7 @@ const path = require("path");
 const crypto = require("node:crypto");
 const { DiscordVoiceService } = require("./services/discordVoiceService");
 const voiceAudioRoute = require("./routes/voiceAudio");
+const assistantRoute = require("./routes/assistant");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -17,6 +18,7 @@ app.use(express.static(path.join(__dirname, "public")));
 const discordVoice = new DiscordVoiceService();
 app.locals.discordVoice = discordVoice;
 app.use(voiceAudioRoute);
+app.use(assistantRoute);
 
 // Register listeners before startup so early failures are never emitted without a handler.
 discordVoice.on("ready", () => console.log("[discord-voice] connected"));

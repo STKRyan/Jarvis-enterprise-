@@ -81,7 +81,7 @@ function safeErrorDetails(error) {
 }
 
 function toAnnouncement(signal) {
-  if (!signal || typeof signal !== 'object') return null;
+  if (!signal || typeof signal !== 'object' || signal.paper_only !== true) return null;
   const status = String(signal.status || signal.state || '').toLowerCase();
   const confirmed = signal.confirmed === true || ['confirmed', 'active', 'locked'].includes(status);
   const direction = String(signal.direction || signal.side || '').toUpperCase();
@@ -90,14 +90,17 @@ function toAnnouncement(signal) {
   const asset = String(signal.asset || signal.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const timeframe = Number(signal.timeframe ?? signal.timeframe_minutes);
   const confidence = numberOrNull(signal.confidence);
-  if (!asset || ![5, 15].includes(timeframe) || confidence === null || confidence < 65) return null;
+  const timestamp = Date.parse(signal.timestamp || signal.created_at || '');
+  const ageMs = Date.now() - timestamp;
+  if (!asset || ![5, 15].includes(timeframe) || confidence === null || confidence < 65 ||
+      !Number.isFinite(timestamp) || ageMs < -15_000 || ageMs > 120_000) return null;
 
   const side = ['UP', 'LONG'].includes(direction) ? 'UP' : 'DOWN';
   const entry = numberOrNull(signal.entry);
-  const confidenceText = Math.round(confidence);
+  const strengthText = Math.round(confidence);
   const entryText = entry === null ? '' : `, entry ${entry}`;
-  const message = `Jarvis confirmed ${asset}, ${timeframe} minute, ${side}. Confidence ${confidenceText} percent${entryText}.`;
-  return { message: message.slice(0, MAX_SPEECH_CHARS), key: String(signal.id || signal.signal_id || [asset, timeframe, side, signal.created_at || signal.timestamp || ''].join(':')) };
+  const message = `Jarvis confirmed ${asset}, ${timeframe} minute, ${side}. Signal strength ${strengthText} out of 100${entryText}. Paper only.`;
+  return { message: message.slice(0, MAX_SPEECH_CHARS), key: String(signal.id || signal.signal_id || [asset, timeframe, side, signal.timestamp || ''].join(':')) };
 }
 
 class DiscordVoiceService extends EventEmitter {

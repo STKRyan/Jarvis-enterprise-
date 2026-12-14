@@ -109,6 +109,10 @@ class DiscordVoiceService extends EventEmitter {
     this.queue = [];
     this.seen = new Map();
     this.started = false;
+    this.intentionalDisconnect = false;
+    this.reconnectAttempts = 0;
+    this.reconnectTimer = null;
+    this.reconnecting = false;
     this.busy = false;
     this.messageContentWarningLogged = false;
     this.currentAudioDir = null;
@@ -224,6 +228,7 @@ class DiscordVoiceService extends EventEmitter {
         configuredGuildId: DISCORD_GUILD_ID,
         configuredVoiceChannelId: DISCORD_VOICE_CHANNEL_ID,
       });
+      this.scheduleReconnect();
       throw error;
     }
   }
@@ -352,6 +357,7 @@ class DiscordVoiceService extends EventEmitter {
       permissions: { viewChannel: true, connect: true, speak: true },
       timestamp: new Date().toISOString(),
     }));
+    this.intentionalDisconnect = false;
     const current = getVoiceConnection(configuredGuildId);
     if (current) {
       this.stopListening();
@@ -375,24 +381,26 @@ class DiscordVoiceService extends EventEmitter {
         timestamp: new Date().toISOString(),
       }));
     });
-    this.connection.on(VoiceConnectionStatus.Disconnected, async () => {
-      const connection = this.connection;
+    const joinedConnection = this.connection;
+    joinedConnection.on(VoiceConnectionStatus.Disconnected, async () => {
       try {
         await Promise.race([
-          entersState(connection, VoiceConnectionStatus.Signalling, 5_000),
-          entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
+          entersState(joinedConnection, VoiceConnectionStatus.Signalling, 5_000),
+          entersState(joinedConnection, VoiceConnectionStatus.Connecting, 5_000),
         ]);
       } catch (error) {
         this.logError('voice_disconnected', error, { guildId: configuredGuildId, channelId: configuredChannelId });
-        try { connection.destroy(); } catch (_) { /* already destroyed */ }
-        if (this.connection === connection) this.connection = null;
+        try { joinedConnection.destroy(); } catch (_) { /* already destroyed */ }
+        if (this.connection === joinedConnection) this.connection = null;
         this.stopListening();
         this.emit('disconnected');
+        if (!this.intentionalDisconnect) this.scheduleReconnect();
       }
     });
 
     try {
-      await entersState(this.connection, VoiceConnectionStatus.Ready, 30_000);
+      await entersState(joinedConnection, VoiceConnectionStatus.Ready, 30_000);
+      this.reconnectAttempts = 0;
     } catch (error) {
       this.logError('voice_ready_timeout', error, {
         guildId: configuredGuildId,
@@ -402,6 +410,50 @@ class DiscordVoiceService extends EventEmitter {
       throw error;
     }
     return channel;
+  }
+
+  scheduleReconnect() {
+    if (!this.started || !this.client?.user || this.intentionalDisconnect ||
+        this.reconnectTimer || this.reconnecting) return;
+
+    const attempt = ++this.reconnectAttempts;
+    const delayMs = Math.min(60_000, 1_000 * (2 ** Math.min(attempt - 1, 6)));
+    console.warn('[discord-voice]', JSON.stringify({
+      event: 'voice_reconnect_scheduled',
+      attempt,
+      delayMs,
+      guildId: process.env.DISCORD_GUILD_ID || null,
+      channelId: process.env.DISCORD_VOICE_CHANNEL_ID || null,
+      timestamp: new Date().toISOString(),
+    }));
+
+    this.reconnectTimer = setTimeout(async () => {
+      this.reconnectTimer = null;
+      if (!this.started || !this.client?.user || this.intentionalDisconnect) return;
+
+      this.reconnecting = true;
+      let connected = false;
+      try {
+        await this.joinChannel(
+          process.env.DISCORD_GUILD_ID,
+          process.env.DISCORD_VOICE_CHANNEL_ID
+        );
+        connected = true;
+        this.reconnectAttempts = 0;
+        console.info('[discord-voice]', JSON.stringify({
+          event: 'voice_reconnected',
+          guildId: process.env.DISCORD_GUILD_ID,
+          channelId: process.env.DISCORD_VOICE_CHANNEL_ID,
+          timestamp: new Date().toISOString(),
+        }));
+      } catch (error) {
+        this.logError('voice_reconnect_attempt', error, { attempt });
+      } finally {
+        this.reconnecting = false;
+        if (!connected) this.scheduleReconnect();
+      }
+    }, delayMs);
+    this.reconnectTimer.unref?.();
   }
 
   async handleCommand(message) {
@@ -468,6 +520,9 @@ class DiscordVoiceService extends EventEmitter {
         await message.reply('I am not connected to a voice channel.');
         return;
       }
+      this.intentionalDisconnect = true;
+      if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
       this.stopListening();
       connection.disconnect();
       this.connection = null;
@@ -741,6 +796,9 @@ class DiscordVoiceService extends EventEmitter {
   }
 
   async stop() {
+    this.intentionalDisconnect = true;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
     this.stopListening();
     this.queue.length = 0;
     this.player?.stop(true);

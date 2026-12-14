@@ -8,8 +8,36 @@ Set these on the Jarvis web service (never commit their values):
 - `DISCORD_GUILD_ID`: server ID containing the voice channel.
 - `DISCORD_VOICE_CHANNEL_ID`: voice channel ID the bot should join.
 - `JARVIS_SIGNAL_WEBHOOK_TOKEN`: long random bearer token shared with the signal-producing worker.
+- `JARVIS_WHISPER_BIN` (optional): `whisper-cli` executable path; defaults to `whisper-cli`.
+- `JARVIS_WHISPER_MODEL` (optional): Whisper model path; defaults to `models/ggml-base.en.bin`.
+- `JARVIS_PIPER_PYTHON` (optional): Python executable with Piper installed; defaults to `python3`.
+- `JARVIS_PIPER_VOICE` (optional): Piper voice ID; defaults to `en_GB-alan-medium` (British English male).
+- `JARVIS_PIPER_DATA_DIR` (optional): directory containing the Piper `.onnx` model and `.onnx.json` config; defaults to `models`.
 
 The bot needs permission to view the channel, connect, and speak. Enable the Guilds and Guild Voice States intents. The service joins the configured voice channel on startup; if the credentials are absent, voice alerts remain disabled without preventing the website from starting.
+
+## Local speech setup
+
+Speech recognition and synthesis run locally on the bot host; voice audio is not sent to a speech API. Install the system build tools required by Whisper.cpp and Python 3, then prepare the models:
+
+```sh
+git clone https://github.com/ggml-org/whisper.cpp.git
+cd whisper.cpp
+cmake -B build
+cmake --build build --config Release
+sh ./models/download-ggml-model.sh base.en
+```
+
+Set `JARVIS_WHISPER_BIN` to the resulting `build/bin/whisper-cli` and `JARVIS_WHISPER_MODEL` to `whisper.cpp/models/ggml-base.en.bin`, or place the binary on `PATH` and model at `models/ggml-base.en.bin` in this repository.
+
+Install Piper and its British male voice model:
+
+```sh
+python3 -m pip install piper-tts
+python3 -m piper_tts.download_voices --data-dir models en_GB-alan-medium
+```
+
+Set `JARVIS_PIPER_DATA_DIR` to the directory containing `en_GB-alan-medium.onnx` and its `.onnx.json` config if it is not the repository's `models` directory. The first listen command checks that the Whisper and Piper executables/models are available. Confirm that the selected voice model's terms fit your use.
 
 ## Signal-engine integration
 
@@ -40,7 +68,7 @@ A `202` response means the event passed the voice-alert filter and was queued. A
 
 - Node.js 22 is required by the existing package configuration.
 - `ffmpeg-static` supplies FFmpeg for audio conversion.
-- Speech audio is generated through Google Translate TTS; the service requires outbound network access.
+- Confirmed signal announcements are synthesized with Piper's `en_GB-alan-medium` voice and played into the connected Discord voice channel.
 - This is an alert-only integration. It does not place, modify, or close trades.
 
 
@@ -48,7 +76,13 @@ A `202` response means the event passed the voice-alert filter and was queued. A
 
 In the configured Discord server, users can issue commands in a text channel:
 
-- `!join`: joins the voice channel the command author is currently connected to. If the author is not in a voice channel, use `!join <voice-channel-id>`; the configured `DISCORD_VOICE_CHANNEL_ID` is the final fallback.
+- `!join`: joins the configured `DISCORD_VOICE_CHANNEL_ID`.
 - `!leave`: retrieves the current guild voice connection and disconnects it.
+- `!listen`: a member with Manage Server permission starts transcription and chooses the text channel where transcripts are posted. The bot announces that listening is active.
+- `!voice-consent`: a participant in the configured voice channel opts in to transcription for the current listening session.
+- `!voice-withdraw`: immediately withdraws that participant's consent and stops processing their incoming audio.
+- `!stop-listening`: stops transcription and clears all participant consent.
+
+Only opted-in participants are transcribed. Captured utterances are limited to 15 seconds, processed one at a time, and temporary WAV files are deleted after processing; transcripts are posted to the text channel where `!listen` was issued. Leaving the configured voice channel withdraws consent. Audio is decoded and transcribed on the bot host, not uploaded to a provider.
 
 The bot requires the **Message Content Intent** enabled in the Discord Developer Portal, as well as View Channel, Send Messages, Connect, and Speak permissions. The service requests the Guilds, Guild Messages, Guild Voice States, and Message Content gateway intents. Only commands from the configured `DISCORD_GUILD_ID` are handled.

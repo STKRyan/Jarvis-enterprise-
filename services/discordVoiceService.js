@@ -15,11 +15,19 @@ const {
   createAudioResource,
   AudioPlayerStatus,
   VoiceConnectionStatus,
+  EndBehaviorType,
   entersState,
   StreamType,
 } = require('@discordjs/voice');
-const { getAudioUrl } = require('google-tts-api');
+const { OpusDecoder } = require('@discordjs/opus');
+const { execFile } = require('node:child_process');
 const { EventEmitter } = require('node:events');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { promisify } = require('node:util');
+
+const execFileAsync = promisify(execFile);
 
 if (!process.env.FFMPEG_PATH) {
   try { process.env.FFMPEG_PATH = require('ffmpeg-static'); } catch (_) { /* system ffmpeg may be installed */ }
@@ -32,6 +40,27 @@ const DEDUPE_TTL_MS = 10 * 60 * 1000;
 const EXPECTED_APPLICATION_ID = '1581413296446378006';
 const EXPECTED_VOICE_CHANNEL_ID = '1575642619349041244';
 const SNOWFLAKE_PATTERN = /^\d{17,20}$/;
+const MAX_UTTERANCE_BYTES = 48_000 * 2 * 2 * 15;
+const MAX_TRANSCRIPTION_QUEUE = 4;
+const MAX_TRANSCRIPT_CHARS = 1800;
+
+function pcmToWav(pcm) {
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(2, 22);
+  header.writeUInt32LE(48_000, 24);
+  header.writeUInt32LE(192_000, 28);
+  header.writeUInt16LE(4, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
 
 function numberOrNull(value) {
   const n = Number(value);
@@ -82,8 +111,23 @@ class DiscordVoiceService extends EventEmitter {
     this.started = false;
     this.busy = false;
     this.messageContentWarningLogged = false;
+    this.currentAudioDir = null;
+    this.listening = false;
+    this.listenSession = 0;
+    this.transcriptChannel = null;
+    this.consentedUsers = new Map();
+    this.audioStreams = new Map();
+    this.transcriptionQueue = [];
+    this.transcriptionTasks = new Map();
+    this.processingTranscription = false;
     this.signalHandler = signal => this.publishSignal(signal);
     this.messageHandler = message => { void this.handleCommand(message); };
+    this.speakingHandler = userId => this.handleSpeaking(userId);
+    this.voiceStateHandler = (oldState, newState) => {
+      if (this.listening && newState.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID) {
+        this.withdrawConsent(oldState.id);
+      }
+    };
   }
 
   logError(context, error, extra = {}) {
@@ -135,10 +179,16 @@ class DiscordVoiceService extends EventEmitter {
       GatewayIntentBits.MessageContent,
     ] });
     this.client.on('messageCreate', this.messageHandler);
+    this.client.on('voiceStateUpdate', this.voiceStateHandler);
     this.player = createAudioPlayer();
-    this.player.on(AudioPlayerStatus.Idle, () => { this.busy = false; void this.playNext(); });
+    this.player.on(AudioPlayerStatus.Idle, () => {
+      this.busy = false;
+      this.removeCurrentAudio();
+      void this.playNext();
+    });
     this.player.on('error', error => {
       this.busy = false;
+      this.removeCurrentAudio();
       this.logError('audio_player', error);
       this.emit('error', error);
       void this.playNext();
@@ -303,7 +353,10 @@ class DiscordVoiceService extends EventEmitter {
       timestamp: new Date().toISOString(),
     }));
     const current = getVoiceConnection(configuredGuildId);
-    if (current) current.destroy();
+    if (current) {
+      this.stopListening();
+      current.destroy();
+    }
     this.connection = joinVoiceChannel({
       channelId: channel.id,
       guildId: guild.id,
@@ -333,6 +386,7 @@ class DiscordVoiceService extends EventEmitter {
         this.logError('voice_disconnected', error, { guildId: configuredGuildId, channelId: configuredChannelId });
         try { connection.destroy(); } catch (_) { /* already destroyed */ }
         if (this.connection === connection) this.connection = null;
+        this.stopListening();
         this.emit('disconnected');
       }
     });
@@ -360,11 +414,12 @@ class DiscordVoiceService extends EventEmitter {
       return;
     }
     const [command] = String(message.content).trim().split(/\s+/);
-    if (!['!join', '!leave'].includes((command || '').toLowerCase())) return;
+    const normalizedCommand = (command || '').toLowerCase();
+    if (!['!join', '!leave', '!listen', '!stop-listening', '!voice-consent', '!voice-withdraw'].includes(normalizedCommand)) return;
     if (message.guild.id !== process.env.DISCORD_GUILD_ID) return;
 
     try {
-      if (command.toLowerCase() === '!join') {
+      if (normalizedCommand === '!join') {
         const channel = await this.joinChannel(
           process.env.DISCORD_GUILD_ID,
           process.env.DISCORD_VOICE_CHANNEL_ID
@@ -373,11 +428,47 @@ class DiscordVoiceService extends EventEmitter {
         return;
       }
 
+      if (normalizedCommand === '!listen') {
+        if (!message.member?.permissions?.has(PermissionFlagsBits.ManageGuild)) {
+          await message.reply('Only a server moderator with Manage Server permission can start voice transcription.');
+          return;
+        }
+        await this.startListening(message);
+        return;
+      }
+
+      if (normalizedCommand === '!stop-listening') {
+        this.stopListening();
+        await message.reply('Voice transcription stopped. All speaker consent has been cleared.');
+        return;
+      }
+
+      if (normalizedCommand === '!voice-consent') {
+        if (!this.listening) {
+          await message.reply('Transcription is not active. Ask a moderator to start it with !listen.');
+          return;
+        }
+        if (message.member?.voice?.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID) {
+          await message.reply('Join the configured voice channel before opting in.');
+          return;
+        }
+        this.consentedUsers.set(message.author.id, message.member.displayName || message.author.username);
+        await message.reply('You opted in to voice transcription. Your speech will be transcribed and posted in the transcription channel. Use !voice-withdraw at any time to opt out.');
+        return;
+      }
+
+      if (normalizedCommand === '!voice-withdraw') {
+        this.withdrawConsent(message.author.id);
+        await message.reply('Your voice transcription consent has been withdrawn.');
+        return;
+      }
+
       const connection = getVoiceConnection(message.guild.id);
       if (!connection) {
         await message.reply('I am not connected to a voice channel.');
         return;
       }
+      this.stopListening();
       connection.disconnect();
       this.connection = null;
       this.queue.length = 0;
@@ -387,11 +478,172 @@ class DiscordVoiceService extends EventEmitter {
       this.logError('text_command', error, {
         guildId: message.guild.id,
         channelId: process.env.DISCORD_VOICE_CHANNEL_ID || null,
-        command: command.toLowerCase(),
+        command: normalizedCommand,
       });
       this.emit('error', error);
       await message.reply(`Voice command failed: ${error.message}`).catch(() => {});
     }
+  }
+
+  async startListening(message) {
+    if (this.listening) {
+      await message.reply('Voice transcription is already active.');
+      return;
+    }
+    if (this.connection?.state?.status !== VoiceConnectionStatus.Ready) {
+      await message.reply('Join the configured voice channel with !join before starting transcription.');
+      return;
+    }
+    if (message.member?.voice?.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID) {
+      await message.reply('Join the configured voice channel before starting transcription.');
+      return;
+    }
+
+    const whisperModel = path.resolve(process.env.JARVIS_WHISPER_MODEL || path.join(__dirname, '..', 'models', 'ggml-base.en.bin'));
+    const python = process.env.JARVIS_PIPER_PYTHON || 'python3';
+    const piperVoice = process.env.JARVIS_PIPER_VOICE || 'en_GB-alan-medium';
+    const piperDataDir = path.resolve(process.env.JARVIS_PIPER_DATA_DIR || path.join(__dirname, '..', 'models'));
+    await fs.access(whisperModel);
+    await fs.access(path.join(piperDataDir, `${piperVoice}.onnx`));
+    await fs.access(path.join(piperDataDir, `${piperVoice}.onnx.json`));
+    await execFileAsync(process.env.JARVIS_WHISPER_BIN || 'whisper-cli', ['--help'], { timeout: 5000, maxBuffer: 1024 * 1024 });
+    await execFileAsync(python, ['-m', 'piper_tts', '--help'], { timeout: 5000, maxBuffer: 1024 * 1024 });
+    const receiver = this.connection.receiver;
+    if (!receiver?.speaking) throw new Error('Discord voice receiver is unavailable');
+
+    await message.reply('Voice transcription is active. No audio is processed until a participant types !voice-consent while connected to the voice channel. Transcripts will appear here; use !stop-listening to stop.');
+    this.transcriptChannel = message.channel;
+    this.listening = true;
+    this.listenSession += 1;
+    this.consentedUsers.clear();
+    receiver.speaking.on('start', this.speakingHandler);
+  }
+
+  handleSpeaking(userId) {
+    if (!this.listening || !this.consentedUsers.has(userId) || this.audioStreams.has(userId)) return;
+
+    const stream = this.connection?.receiver.subscribe(userId, {
+      end: { behavior: EndBehaviorType.AfterSilence, duration: 1000 },
+    });
+    if (!stream) return;
+
+    const decoder = new OpusDecoder(48_000, 2);
+    const chunks = [];
+    const session = this.listenSession;
+    let bytes = 0;
+    let truncated = false;
+    let finalized = false;
+    this.audioStreams.set(userId, stream);
+
+    const finish = () => {
+      if (finalized) return;
+      finalized = true;
+      if (this.audioStreams.get(userId) === stream) this.audioStreams.delete(userId);
+      if (!truncated && bytes > 0 && this.listening && session === this.listenSession && this.consentedUsers.has(userId)) {
+        this.enqueueTranscription({
+          pcm: Buffer.concat(chunks, bytes),
+          userId,
+          displayName: this.consentedUsers.get(userId),
+          session,
+        });
+      }
+    };
+
+    stream.on('data', packet => {
+      try {
+        const pcm = decoder.decode(packet);
+        if (bytes + pcm.length > MAX_UTTERANCE_BYTES) {
+          truncated = true;
+          console.warn('[discord-voice] Discarded an utterance exceeding the 15-second transcription limit.');
+          stream.destroy();
+          return;
+        }
+        chunks.push(pcm);
+        bytes += pcm.length;
+      } catch (error) {
+        this.logError('voice_opus_decode', error, { userId });
+        stream.destroy();
+      }
+    });
+    stream.on('error', error => this.logError('voice_receive_stream', error, { userId }));
+    stream.on('end', finish);
+    stream.on('close', finish);
+  }
+
+  enqueueTranscription(utterance) {
+    if (this.transcriptionQueue.length >= MAX_TRANSCRIPTION_QUEUE) {
+      console.warn('[discord-voice] Transcription queue is full; discarded one utterance.');
+      return;
+    }
+    this.transcriptionQueue.push(utterance);
+    void this.processTranscriptionQueue();
+  }
+
+  async processTranscriptionQueue() {
+    if (this.processingTranscription) return;
+    this.processingTranscription = true;
+    try {
+      while (this.transcriptionQueue.length) {
+        const utterance = this.transcriptionQueue.shift();
+        try {
+          await this.transcribeUtterance(utterance);
+        } catch (error) {
+          if (error.name !== 'AbortError' && error.code !== 'ABORT_ERR') {
+            this.logError('voice_transcription', error, { userId: utterance.userId });
+          }
+        }
+      }
+    } finally {
+      this.processingTranscription = false;
+      if (this.transcriptionQueue.length) void this.processTranscriptionQueue();
+    }
+  }
+
+  async transcribeUtterance({ pcm, userId, displayName, session }) {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jarvis-whisper-'));
+    const controller = new AbortController();
+    this.transcriptionTasks.set(userId, controller);
+    try {
+      const audioFile = path.join(tempDir, 'utterance.wav');
+      const outputPrefix = path.join(tempDir, 'transcript');
+      await fs.writeFile(audioFile, pcmToWav(pcm));
+      await execFileAsync(
+        process.env.JARVIS_WHISPER_BIN || 'whisper-cli',
+        ['-m', path.resolve(process.env.JARVIS_WHISPER_MODEL || path.join(__dirname, '..', 'models', 'ggml-base.en.bin')),
+          '-f', audioFile, '-l', 'en', '-nt', '-np', '-otxt', '-of', outputPrefix],
+        { timeout: 90_000, maxBuffer: 2 * 1024 * 1024, signal: controller.signal }
+      );
+      const transcript = (await fs.readFile(`${outputPrefix}.txt`, 'utf8')).trim();
+      if (!transcript || !this.listening || session !== this.listenSession || !this.consentedUsers.has(userId)) return;
+      await this.transcriptChannel.send({
+        content: `**${displayName || userId}:** ${transcript.slice(0, MAX_TRANSCRIPT_CHARS)}`,
+        allowedMentions: { parse: [] },
+      });
+    } finally {
+      if (this.transcriptionTasks.get(userId) === controller) this.transcriptionTasks.delete(userId);
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+  }
+
+  withdrawConsent(userId) {
+    this.consentedUsers.delete(userId);
+    this.transcriptionQueue = this.transcriptionQueue.filter(utterance => utterance.userId !== userId);
+    this.transcriptionTasks.get(userId)?.abort();
+    const stream = this.audioStreams.get(userId);
+    if (stream) stream.destroy();
+  }
+
+  stopListening() {
+    this.listening = false;
+    this.listenSession += 1;
+    this.connection?.receiver?.speaking?.off('start', this.speakingHandler);
+    for (const stream of this.audioStreams.values()) stream.destroy();
+    this.audioStreams.clear();
+    for (const controller of this.transcriptionTasks.values()) controller.abort();
+    this.transcriptionTasks.clear();
+    this.consentedUsers.clear();
+    this.transcriptionQueue.length = 0;
+    this.transcriptChannel = null;
   }
 
   publishSignal(signal) {
@@ -421,11 +673,30 @@ class DiscordVoiceService extends EventEmitter {
     if (this.busy || !this.player || !this.connection || !this.queue.length) return;
     const text = this.queue.shift();
     this.busy = true;
+    let tempDir;
     try {
-      const url = getAudioUrl(text, { lang: 'en', slow: false });
-      const resource = createAudioResource(url, { inputType: StreamType.Arbitrary });
+      tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jarvis-piper-'));
+      const audioFile = path.join(tempDir, 'speech.wav');
+      const python = process.env.JARVIS_PIPER_PYTHON || 'python3';
+      const voice = process.env.JARVIS_PIPER_VOICE || 'en_GB-alan-medium';
+      const dataDir = path.resolve(process.env.JARVIS_PIPER_DATA_DIR || path.join(__dirname, '..', 'models'));
+      await execFileAsync(python, [
+        '-m', 'piper_tts', '-m', voice, '--data-dir', dataDir, '-f', audioFile, '--', text,
+      ], { timeout: 60_000, maxBuffer: 1024 * 1024 });
+      if (!this.connection || !this.player) {
+        await fs.rm(tempDir, { recursive: true, force: true });
+        this.busy = false;
+        return;
+      }
+      this.currentAudioDir = tempDir;
+      const resource = createAudioResource(audioFile, { inputType: StreamType.Arbitrary });
       this.player.play(resource);
     } catch (error) {
+      if (this.currentAudioDir === tempDir) {
+        this.removeCurrentAudio();
+      } else if (tempDir) {
+        await fs.rm(tempDir, { recursive: true, force: true });
+      }
       this.busy = false;
       this.logError('tts_or_audio_resource', error);
       this.emit('error', error);
@@ -433,12 +704,24 @@ class DiscordVoiceService extends EventEmitter {
     }
   }
 
+  removeCurrentAudio() {
+    const tempDir = this.currentAudioDir;
+    this.currentAudioDir = null;
+    if (tempDir) {
+      void fs.rm(tempDir, { recursive: true, force: true })
+        .catch(error => this.logError('tts_audio_cleanup', error));
+    }
+  }
+
   async stop() {
+    this.stopListening();
     this.queue.length = 0;
     this.player?.stop(true);
+    this.removeCurrentAudio();
     const connection = this.connection || (this.client && process.env.DISCORD_GUILD_ID ? getVoiceConnection(process.env.DISCORD_GUILD_ID) : null);
     connection?.destroy();
     this.connection = null;
+    this.client?.off('voiceStateUpdate', this.voiceStateHandler);
     this.client?.destroy();
     this.client = null;
     this.started = false;
@@ -446,4 +729,4 @@ class DiscordVoiceService extends EventEmitter {
   }
 }
 
-module.exports = { DiscordVoiceService, toAnnouncement };
+module.exports = { DiscordVoiceService, pcmToWav, toAnnouncement };

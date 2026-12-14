@@ -225,6 +225,9 @@
                     <div class="brain">08 // Risk & cash-out monitor — paper mode</div>
                     <div class="brain">09 // Buy / Sell / Hold meter — awaiting verified feed</div>
                     <div class="brain">10 // Pro rank & daily quests — profile integration pending</div>
+                    <div class="brain"><b>INITIAL CALL GATE:</b> ≥ 60% signal strength; stale or unverified calls abstain.</div>
+                    <div class="brain"><b>PARLAY RISK:</b> leg probability, combined P&L and cash-out — waiting for validated legs.</div>
+                    <div class="brain"><b>BUY / SELL / HOLD:</b> one meter and exit logic — waiting for verified price stream.</div>
                 </div>
             </div>
         </div>
@@ -434,7 +437,9 @@
                 id('stopScreenBtn').disabled = false;
                 screenStream.getVideoTracks()[0].addEventListener('ended', stopScreenShare, { once: true });
                 setStatus('Screen sharing is on. Jarvis analyzes a still frame about every five seconds; stop sharing anytime.');
-                await new Promise(resolve => { id('screenPreview').onloadedmetadata = resolve; });
+                if (id('screenPreview').readyState < 1) {
+                    await new Promise(resolve => { id('screenPreview').onloadedmetadata = resolve; });
+                }
                 await analyzeScreenFrame();
                 screenTimer = setInterval(analyzeScreenFrame, 5000);
             } catch (error) {

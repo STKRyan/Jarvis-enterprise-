@@ -192,7 +192,8 @@
             .assistant-panel { right: 8px; bottom: 8px; width: calc(100vw - 16px); max-height: 72vh; }
             .metrics { gap: .5rem; flex-wrap: wrap; font-size: .68rem; }
         }
-\n    </style>
+
+    </style>
 </head>
 <body>
     <div class="frame">
@@ -237,11 +238,6 @@
                 <div>5M / 15M ENGINES: AWAITING VERIFIED SIGNALS</div>
             </div>
 
-            <form id="askForm">
-                <label for="query">QUERY JARVIS:</label>
-                <input type="text" id="query" placeholder="Ask predictive or market questions...">
-            </form>
-
             <div style="margin-top: 2rem; padding: 1rem; border: 1px solid var(--line);">
                 <div class="head">FIVE-CANDLE PROTOCOL</div>
                 <div style="color: var(--neon-purple); margin-top: 0.5rem;">
@@ -265,10 +261,30 @@
                 <div id="recordBox" class="record-box"></div>
             </div>
         </div>
+
+        <div class="assistant-panel ask" id="assistantPanel">
+            <div class="head">JARVIS VOICE & SCREEN ASSISTANT</div>
+            <div class="assistant-note">Private browser session · Mic and screen sharing start only when you press a button.</div>
+            <div id="chatLog" class="chat-log" aria-live="polite">
+                <p class="assistant-line"><b>JARVIS:</b> Ready for typed and spoken questions. Market answers require a verified live feed.</p>
+            </div>
+            <form id="askForm" class="assistant-form">
+                <input type="text" id="query" placeholder="Ask Jarvis anything or request market analysis…" maxlength="4000" autocomplete="off">
+                <button class="action-btn active" type="submit">SEND</button>
+            </form>
+            <div class="assistant-controls">
+                <button class="action-btn" id="micBtn" type="button">START MIC</button>
+                <button class="action-btn" id="screenBtn" type="button">SHARE SCREEN</button>
+                <button class="action-btn" id="stopScreenBtn" type="button" disabled>STOP SHARE</button>
+            </div>
+            <video id="screenPreview" autoplay muted playsinline hidden></video>
+            <div id="assistantStatus" class="assistant-note" role="status">Configure OPENAI_API_KEY on the website service to enable chat, transcription and speech.</div>
+        </div>
     </div>
 
     <script>
-        const id = (id) => document.getElementById(id);\n
+        const id = (id) => document.getElementById(id);
+
         const chatLog = id('chatLog');
         const assistantStatus = id('assistantStatus');
         let micStream = null;

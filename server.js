@@ -14,12 +14,26 @@ app.use(express.static(path.join(__dirname, "public")));
 // The trading worker posts adjudicated signal events here. This web process only
 // relays confirmed signals to Discord; it does not calculate or execute trades.
 const discordVoice = new DiscordVoiceService();
-void discordVoice.start().catch(error => console.error("[discord-voice] startup failed:", error.message));
 
+// Register listeners before startup so early failures are never emitted without a handler.
 discordVoice.on("ready", () => console.log("[discord-voice] connected"));
-discordVoice.on("disabled", reason => console.log("[discord-voice] disabled:", reason));
+discordVoice.on("disabled", reason => console.warn("[discord-voice] disabled:", reason));
 discordVoice.on("disconnected", () => console.warn("[discord-voice] disconnected; restart service to reconnect"));
-discordVoice.on("error", error => console.error("[discord-voice] error:", error.message));
+discordVoice.on("error", error => console.error("[discord-voice] error:", JSON.stringify({
+  name: error?.name || null,
+  message: String(error?.message || "Unknown error").slice(0, 500),
+  discordCode: error?.code ?? error?.rawError?.code ?? null,
+  httpStatus: error?.status ?? error?.statusCode ?? error?.httpStatus ?? null,
+  voiceState: discordVoice.connection?.state?.status || null
+})));
+
+void discordVoice.start().catch(error => console.error("[discord-voice] startup failed:", JSON.stringify({
+  name: error?.name || null,
+  message: String(error?.message || "Unknown error").slice(0, 500),
+  discordCode: error?.code ?? error?.rawError?.code ?? null,
+  httpStatus: error?.status ?? error?.statusCode ?? error?.httpStatus ?? null,
+  voiceState: discordVoice.connection?.state?.status || null
+})));
 
 app.post("/api/internal/signals", (req, res) => {
   const expected = process.env.JARVIS_SIGNAL_WEBHOOK_TOKEN || "";

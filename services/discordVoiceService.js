@@ -2,9 +2,10 @@
 
 // Discord voice announcements are deliberately downstream of the trading engine.
 // The engine publishes already-adjudicated signals; this service never creates trades.
-const { Client, GatewayIntentBits } = require('discord.js');
+const { Client, GatewayIntentBits, ChannelType } = require('discord.js');
 const {
   joinVoiceChannel,
+  getVoiceConnection,
   createAudioPlayer,
   createAudioResource,
   AudioPlayerStatus,
@@ -60,17 +61,24 @@ class DiscordVoiceService extends EventEmitter {
     this.started = false;
     this.busy = false;
     this.signalHandler = signal => this.publishSignal(signal);
+    this.messageHandler = message => { void this.handleCommand(message); };
   }
 
   async start() {
     if (this.started) return true;
     const { DISCORD_BOT_TOKEN, DISCORD_GUILD_ID, DISCORD_VOICE_CHANNEL_ID } = process.env;
-    if (!DISCORD_BOT_TOKEN || !DISCORD_GUILD_ID || !DISCORD_VOICE_CHANNEL_ID) {
-      this.emit('disabled', 'Discord voice credentials/channel are not configured');
+    if (!DISCORD_BOT_TOKEN || !DISCORD_GUILD_ID) {
+      this.emit('disabled', 'Discord bot token or guild ID is not configured');
       return false;
     }
 
-    this.client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
+    this.client = new Client({ intents: [
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.GuildVoiceStates,
+      GatewayIntentBits.MessageContent,
+    ] });
+    this.client.on('messageCreate', this.messageHandler);
     this.player = createAudioPlayer();
     this.player.on(AudioPlayerStatus.Idle, () => { this.busy = false; void this.playNext(); });
     this.player.on('error', error => {
@@ -81,30 +89,79 @@ class DiscordVoiceService extends EventEmitter {
 
     await this.client.login(DISCORD_BOT_TOKEN);
     await this.client.guilds.fetch(DISCORD_GUILD_ID);
+    this.started = true;
+    if (DISCORD_VOICE_CHANNEL_ID) {
+      await this.joinChannel(DISCORD_GUILD_ID, DISCORD_VOICE_CHANNEL_ID);
+    }
+    this.emit('ready');
+    return true;
+  }
+
+  async joinChannel(guildId, channelId) {
+    const guild = await this.client.guilds.fetch(guildId);
+    const channel = await guild.channels.fetch(channelId);
+    if (!channel || ![ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type)) {
+      throw new Error('The requested channel is not a voice or stage channel');
+    }
+    const current = getVoiceConnection(guildId);
+    if (current) current.destroy();
     this.connection = joinVoiceChannel({
-      channelId: DISCORD_VOICE_CHANNEL_ID,
-      guildId: DISCORD_GUILD_ID,
-      adapterCreator: this.client.guilds.cache.get(DISCORD_GUILD_ID).voiceAdapterCreator,
+      channelId: channel.id,
+      guildId: guild.id,
+      adapterCreator: guild.voiceAdapterCreator,
       selfDeaf: true,
       selfMute: false,
     });
     this.connection.subscribe(this.player);
     this.connection.on(VoiceConnectionStatus.Disconnected, async () => {
+      const connection = this.connection;
       try {
         await Promise.race([
-          entersState(this.connection, VoiceConnectionStatus.Signalling, 5_000),
-          entersState(this.connection, VoiceConnectionStatus.Connecting, 5_000),
+          entersState(connection, VoiceConnectionStatus.Signalling, 5_000),
+          entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
         ]);
       } catch (_) {
-        try { this.connection.destroy(); } catch (_) { /* already destroyed */ }
-        this.connection = null;
+        try { connection.destroy(); } catch (_) { /* already destroyed */ }
+        if (this.connection === connection) this.connection = null;
         this.emit('disconnected');
       }
     });
     await entersState(this.connection, VoiceConnectionStatus.Ready, 30_000);
-    this.started = true;
-    this.emit('ready');
-    return true;
+    return channel;
+  }
+
+  async handleCommand(message) {
+    if (!message || message.author?.bot || !message.guild) return;
+    const [command, channelId] = String(message.content || '').trim().split(/\\s+/);
+    if (!['!join', '!leave'].includes((command || '').toLowerCase())) return;
+    if (message.guild.id !== process.env.DISCORD_GUILD_ID) return;
+
+    try {
+      if (command.toLowerCase() === '!join') {
+        const requestedId = channelId || message.member?.voice?.channelId || process.env.DISCORD_VOICE_CHANNEL_ID;
+        if (!requestedId) {
+          await message.reply('Join a voice channel first, or use !join <voice-channel-id>.');
+          return;
+        }
+        const channel = await this.joinChannel(message.guild.id, requestedId);
+        await message.reply(`Joined voice channel: ${channel.name}`);
+        return;
+      }
+
+      const connection = getVoiceConnection(message.guild.id);
+      if (!connection) {
+        await message.reply('I am not connected to a voice channel.');
+        return;
+      }
+      connection.disconnect();
+      this.connection = null;
+      this.queue.length = 0;
+      this.player?.stop(true);
+      await message.reply('Disconnected from the voice channel.');
+    } catch (error) {
+      this.emit('error', error);
+      await message.reply(`Voice command failed: ${error.message}`).catch(() => {});
+    }
   }
 
   publishSignal(signal) {
@@ -148,7 +205,8 @@ class DiscordVoiceService extends EventEmitter {
   async stop() {
     this.queue.length = 0;
     this.player?.stop(true);
-    this.connection?.destroy();
+    const connection = this.connection || (this.client && process.env.DISCORD_GUILD_ID ? getVoiceConnection(process.env.DISCORD_GUILD_ID) : null);
+    connection?.destroy();
     this.connection = null;
     this.client?.destroy();
     this.client = null;

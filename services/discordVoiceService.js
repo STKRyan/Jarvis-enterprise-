@@ -239,22 +239,53 @@ class DiscordVoiceService extends EventEmitter {
 
     const botMember = guild.members.me || await guild.members.fetch(this.client.user.id);
     const permissions = channel.permissionsFor(botMember);
-    if (!permissions) {
-      throw new Error('Could not resolve the bot member permissions for the configured voice channel');
-    }
+    const isAdministrator = botMember.permissions.has(PermissionFlagsBits.Administrator);
     const requiredPermissions = [
       ['ViewChannel', PermissionFlagsBits.ViewChannel],
       ['Connect', PermissionFlagsBits.Connect],
       ['Speak', PermissionFlagsBits.Speak],
     ];
-    const missingPermissions = requiredPermissions
-      .filter(([, flag]) => !permissions.has(flag))
-      .map(([name]) => name);
+    const missingPermissions = permissions
+      ? requiredPermissions
+          .filter(([, flag]) => !permissions.has(flag))
+          .map(([name]) => name)
+      : requiredPermissions.map(([name]) => name);
+
+    // Log the actual effective channel permissions immediately before the voice
+    // connection attempt. Administrator should normally bypass channel overwrites;
+    // if it is true but a permission is still missing, retain the full evidence.
+    console.info('[discord-voice]', JSON.stringify({
+      event: 'voice_permission_audit',
+      guildId: configuredGuildId,
+      channelId: configuredChannelId,
+      channelName: channel.name,
+      botId: botMember.id,
+      applicationId: this.client.application?.id || EXPECTED_APPLICATION_ID,
+      isAdministrator,
+      effectivePermissions: permissions?.toArray() || [],
+      requiredPermissions: requiredPermissions.map(([name]) => name),
+      missingPermissions,
+      status: missingPermissions.length === 0 ? 'PASS' : 'FAIL',
+      timestamp: new Date().toISOString(),
+    }));
+
+    if (!permissions) {
+      const error = new Error('Could not resolve the bot member permissions for the configured voice channel');
+      this.logError('channel_permission_check', error, {
+        guildId: configuredGuildId,
+        channelId: configuredChannelId,
+        isAdministrator,
+        missingPermissions,
+      });
+      throw error;
+    }
     if (missingPermissions.length) {
       const error = new Error(`Bot is missing effective channel permissions: ${missingPermissions.join(', ')}`);
       this.logError('channel_permission_check', error, {
         guildId: configuredGuildId,
         channelId: configuredChannelId,
+        isAdministrator,
+        effectivePermissions: permissions.toArray(),
         missingPermissions,
       });
       throw error;

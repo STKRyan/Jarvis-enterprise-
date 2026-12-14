@@ -134,6 +134,18 @@ class DiscordVoiceService extends EventEmitter {
       GatewayIntentBits.GuildVoiceStates,
       GatewayIntentBits.MessageContent,
     ] });
+    this.client.on('interactionCreate', async interaction => {
+      if (!interaction.isChatInputCommand()) return;
+      console.log('JARVIS_SLASH_PERMISSION_AUDIT', {
+        applicationId: interaction.applicationId,
+        botId: this.client.user?.id,
+        guildId: interaction.guildId,
+        channelId: interaction.channelId,
+        commandName: interaction.commandName,
+        appPermissions: interaction.appPermissions?.toArray(),
+        memberPermissions: interaction.memberPermissions?.toArray(),
+      });
+    });
     this.client.on('messageCreate', this.messageHandler);
     this.player = createAudioPlayer();
     this.player.on(AudioPlayerStatus.Idle, () => { this.busy = false; void this.playNext(); });

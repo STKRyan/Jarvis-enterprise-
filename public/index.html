@@ -158,7 +158,41 @@
             border-bottom: 1px solid #1a2332;
             padding: 0.2rem 0;
         }
-    </style>
+
+        .assistant-panel {
+            position: fixed;
+            right: 18px;
+            bottom: 18px;
+            z-index: 20;
+            width: min(440px, calc(100vw - 36px));
+            max-height: min(78vh, 720px);
+            display: flex;
+            flex-direction: column;
+            background: rgba(4, 11, 20, .96);
+            backdrop-filter: blur(18px);
+            box-shadow: 0 18px 60px rgba(0,0,0,.55);
+            border: 1px solid var(--line);
+            border-radius: 14px;
+        }
+        .assistant-note { color: #9bb0c5; font-size: .72rem; line-height: 1.5; margin: .55rem 0; }
+        .chat-log { min-height: 120px; max-height: 260px; overflow-y: auto; padding: .6rem; border: 1px solid var(--line); background: rgba(0,0,0,.35); }
+        .chat-log p { font-size: .78rem; line-height: 1.5; margin: .35rem 0; overflow-wrap: anywhere; }
+        .assistant-line { color: #b9eaff; }
+        .user-line { color: #e6d3ff; }
+        .assistant-form { display: flex; gap: .5rem; align-items: stretch; }
+        .assistant-form input { min-width: 0; flex: 1; margin-top: .5rem; }
+        .assistant-form button { margin-top: .5rem; }
+        .assistant-controls { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .6rem; }
+        .assistant-controls button { flex: 1; min-width: 105px; font-size: .68rem; padding: .55rem; }
+        #screenPreview { width: 100%; max-height: 180px; object-fit: contain; margin-top: .5rem; border: 1px solid var(--line); background: #000; }
+        button:disabled { opacity: .4; cursor: not-allowed; }
+        @media (max-width: 700px) {
+            .frame { display: block; height: auto; overflow: visible; }
+            .column { padding-bottom: 1rem; }
+            .assistant-panel { right: 8px; bottom: 8px; width: calc(100vw - 16px); max-height: 72vh; }
+            .metrics { gap: .5rem; flex-wrap: wrap; font-size: .68rem; }
+        }
+\n    </style>
 </head>
 <body>
     <div class="frame">
@@ -167,14 +201,14 @@
                 <div class="brand">JARVIS 3.0 — COMMAND INTERFACE</div>
                 <div class="toolbar">
                     <button class="action-btn active" id="paper">PAPER</button>
-                    <button class="action-btn" id="real">EXECUTION</button>
+                    <button class="action-btn" id="real" disabled title="Real-money execution is disabled">LIVE EXECUTION DISABLED</button>
                 </div>
             </header>
 
             <div class="metrics">
-                <div class="metric">EQUITY: <span>$100,000.00</span></div>
-                <div class="metric">TARGET: <span>+$50,000</span></div>
-                <div class="metric">ENTRIES: <span>0 / 10</span></div>
+                <div class="metric">MODE: <span>PAPER ONLY</span></div>
+                <div class="metric">CALL GATE: <span>≥ 60%</span></div>
+                <div class="metric">MARKET FEED: <span>AWAITING VERIFIED DATA</span></div>
             </div>
 
             <div class="workspace">
@@ -186,6 +220,10 @@
                     <div class="brain">04 // Snipe filter</div>
                     <div class="brain">05 // Scalp snap</div>
                     <div class="brain">06 // Flip detector</div>
+                    <div class="brain">07 // Isolated parlay brain — awaiting verified feed</div>
+                    <div class="brain">08 // Risk & cash-out monitor — paper mode</div>
+                    <div class="brain">09 // Buy / Sell / Hold meter — awaiting verified feed</div>
+                    <div class="brain">10 // Pro rank & daily quests — profile integration pending</div>
                 </div>
             </div>
         </div>
@@ -194,9 +232,9 @@
             <div class="market-header">
                 <div class="brand">MARKET COMMAND & EXECUTION</div>
                 <div style="color: var(--neon-purple); margin-top: 0.5rem;">
-                    15-MIN POLYMARKET / KALSHI GRID [LIVE]
+                    15-MIN POLYMARKET / KALSHI GRID — FEED VALIDATION REQUIRED
                 </div>
-                <div>Snipe: ACTIVE | 5M Engine: RUNNING</div>
+                <div>5M / 15M ENGINES: AWAITING VERIFIED SIGNALS</div>
             </div>
 
             <form id="askForm">
@@ -230,39 +268,179 @@
     </div>
 
     <script>
-        const id = (id) => document.getElementById(id);
-        
-        id('paper').onclick = () => {
-            id('paper').classList.add('active');
-            id('real').classList.remove('active');
+        const id = (id) => document.getElementById(id);\n
+        const chatLog = id('chatLog');
+        const assistantStatus = id('assistantStatus');
+        let micStream = null;
+        let recorder = null;
+        let screenStream = null;
+        let screenTimer = null;
+        let analyzingFrame = false;
+
+        function setStatus(message) { assistantStatus.textContent = message; }
+        function addChat(role, message) {
+            const p = document.createElement('p');
+            p.className = role === 'YOU' ? 'user-line' : 'assistant-line';
+            const label = document.createElement('b');
+            label.textContent = role + ': ';
+            p.appendChild(label);
+            p.appendChild(document.createTextNode(message));
+            chatLog.appendChild(p);
+            chatLog.scrollTop = chatLog.scrollHeight;
+        }
+        async function apiError(response) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.error || 'Request failed (' + response.status + ').');
+        }
+        async function sendMessage(message) {
+            const response = await fetch('/api/assistant/chat', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message })
+            });
+            if (!response.ok) await apiError(response);
+            const data = await response.json();
+            addChat('JARVIS', data.reply);
+            setStatus('Text conversation ready.');
+        }
+
+        fetch('/api/assistant/session', { credentials: 'same-origin' })
+            .then(r => { if (!r.ok) throw new Error('Session setup failed'); return r.json(); })
+            .then(() => setStatus('Private browser session ready. AI activates when the API key is configured.'))
+            .catch(() => setStatus('Could not initialize a private session. Refresh the page.'));
+
+        id('askForm').onsubmit = async (e) => {
+            e.preventDefault();
+            const val = id('query').value.trim();
+            if (!val) return;
+            id('query').value = '';
+            addChat('YOU', val);
+            setStatus('Jarvis is thinking…');
+            try { await sendMessage(val); }
+            catch (error) { addChat('SYSTEM', error.message); setStatus('Assistant request failed.'); }
         };
 
-        id('real').onclick = () => {
-            id('real').classList.add('active');
-            id('paper').classList.remove('active');
+        id('micBtn').onclick = async () => {
+            if (recorder && recorder.state === 'recording') {
+                recorder.stop();
+                id('micBtn').disabled = true;
+                id('micBtn').textContent = 'PROCESSING…';
+                return;
+            }
+            try {
+                if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('This browser does not support microphone recording.');
+                micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                const preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(t => MediaRecorder.isTypeSupported(t));
+                recorder = preferred ? new MediaRecorder(micStream, { mimeType: preferred }) : new MediaRecorder(micStream);
+                const chunks = [];
+                recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+                recorder.onerror = () => setStatus('Microphone recording failed.');
+                recorder.onstop = async () => {
+                    try {
+                        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+                        if (!blob.size) throw new Error('No microphone audio was captured.');
+                        setStatus('Transcribing your voice and asking Jarvis…');
+                        const response = await fetch('/api/assistant/voice', {
+                            method: 'POST', headers: { 'Content-Type': blob.type }, body: blob
+                        });
+                        if (!response.ok) await apiError(response);
+                        const data = await response.json();
+                        addChat('YOU', data.transcript);
+                        addChat('JARVIS', data.reply);
+                        const audio = new Audio('data:' + data.audioType + ';base64,' + data.audio);
+                        await audio.play();
+                        setStatus('Voice reply played. Start the mic to speak again.');
+                    } catch (error) {
+                        addChat('SYSTEM', error.message);
+                        setStatus('Voice request failed.');
+                    } finally {
+                        micStream?.getTracks().forEach(track => track.stop());
+                        micStream = null;
+                        recorder = null;
+                        id('micBtn').disabled = false;
+                        id('micBtn').textContent = 'START MIC';
+                    }
+                };
+                recorder.start();
+                id('micBtn').textContent = 'STOP & ASK';
+                setStatus('Listening. Press STOP & ASK when you finish speaking.');
+            } catch (error) {
+                micStream?.getTracks().forEach(track => track.stop());
+                micStream = null;
+                setStatus(error.message);
+            }
         };
+
+        async function analyzeScreenFrame() {
+            if (!screenStream || analyzingFrame) return;
+            const video = id('screenPreview');
+            if (video.readyState < 2 || !video.videoWidth) return;
+            analyzingFrame = true;
+            try {
+                const canvas = document.createElement('canvas');
+                const scale = Math.min(1, 1280 / video.videoWidth);
+                canvas.width = Math.round(video.videoWidth * scale);
+                canvas.height = Math.round(video.videoHeight * scale);
+                canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .68));
+                if (!blob) throw new Error('Could not capture a screen frame.');
+                const prompt = id('query').value.trim() || 'Summarize what is visible and answer what needs attention.';
+                const response = await fetch('/api/assistant/screen', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'image/jpeg', 'X-Screen-Prompt': prompt },
+                    body: blob
+                });
+                if (!response.ok) await apiError(response);
+                const data = await response.json();
+                addChat('SCREEN ANALYSIS', data.reply);
+                setStatus('Screen snapshot analyzed. Next snapshot in about five seconds.');
+            } catch (error) {
+                setStatus(error.message);
+            } finally { analyzingFrame = false; }
+        }
+        function stopScreenShare() {
+            if (screenTimer) clearInterval(screenTimer);
+            screenTimer = null;
+            screenStream?.getTracks().forEach(track => track.stop());
+            screenStream = null;
+            id('screenPreview').srcObject = null;
+            id('screenPreview').hidden = true;
+            id('screenBtn').disabled = false;
+            id('stopScreenBtn').disabled = true;
+            setStatus('Screen sharing stopped.');
+        }
+        id('screenBtn').onclick = async () => {
+            try {
+                if (!navigator.mediaDevices?.getDisplayMedia) throw new Error('Screen sharing is unavailable in this browser. Use HTTPS and a supported browser.');
+                screenStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 5 }, audio: false });
+                id('screenPreview').srcObject = screenStream;
+                id('screenPreview').hidden = false;
+                id('screenBtn').disabled = true;
+                id('stopScreenBtn').disabled = false;
+                screenStream.getVideoTracks()[0].addEventListener('ended', stopScreenShare, { once: true });
+                setStatus('Screen sharing is on. Jarvis analyzes a still frame about every five seconds; stop sharing anytime.');
+                await new Promise(resolve => { id('screenPreview').onloadedmetadata = resolve; });
+                await analyzeScreenFrame();
+                screenTimer = setInterval(analyzeScreenFrame, 5000);
+            } catch (error) {
+                stopScreenShare();
+                setStatus(error.message);
+            }
+        };
+        id('stopScreenBtn').onclick = stopScreenShare;
 
         function addLog(msg) {
             const p = document.createElement('p');
             p.className = 'audit-p';
-            p.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+            p.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg;
             const box = id('recordBox');
             box.prepend(p);
             if (box.children.length > 50) box.lastChild.remove();
         }
+        window.addEventListener('beforeunload', () => {
+            micStream?.getTracks().forEach(track => track.stop());
+            stopScreenShare();
+        });
 
-        id('askForm').onsubmit = (e) => {
-            e.preventDefault();
-            const val = id('query').value;
-            if (val) {
-                addLog(`Query: ${val}`);
-                id('query').value = '';
-            }
-        };
-
-        setInterval(() => {
-            addLog("Pulse check: Systems nominal");
-        }, 30000);
     </script>
 </body>
 </html>

@@ -119,6 +119,7 @@ class DiscordVoiceService extends EventEmitter {
     this.audioStreams = new Map();
     this.transcriptionQueue = [];
     this.transcriptionTasks = new Map();
+    this.userConversations = new Map();
     this.processingTranscription = false;
     this.signalHandler = signal => this.publishSignal(signal);
     this.messageHandler = message => { void this.handleCommand(message); };
@@ -626,6 +627,38 @@ class DiscordVoiceService extends EventEmitter {
     }
   }
 
+  async generateVoiceReply(userId, transcript) {
+    const apiKey = process.env.OPENAI_API_KEY || process.env.JARVIS_OPENAI_API_KEY;
+    if (!apiKey) return null;
+    const history = this.userConversations.get(userId) || [];
+    const messages = [
+      { role: 'system', content: 'You are Jarvis, a concise conversational assistant speaking to a Discord voice participant. Respond naturally and briefly. Trading mode is paper-only. Never claim prices, order books, live market feeds, or trades are verified unless actual data is supplied. Never execute trades.' },
+      ...history,
+      { role: 'user', content: transcript },
+    ];
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: process.env.JARVIS_LLM_MODEL || 'gpt-4o-mini',
+        messages,
+        temperature: 0.4,
+        max_tokens: 350,
+      }),
+      signal: AbortSignal.timeout(45_000),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error?.message || 'Voice assistant request failed.');
+    const reply = String(data.choices?.[0]?.message?.content || '').trim();
+    if (!reply) return null;
+    this.userConversations.set(userId, [
+      ...history,
+      { role: 'user', content: transcript },
+      { role: 'assistant', content: reply },
+    ].slice(-24));
+    return reply.slice(0, MAX_SPEECH_CHARS * 3);
+  }
+
   async transcribeUtterance({ pcm, userId, displayName, session }) {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jarvis-whisper-'));
     const controller = new AbortController();
@@ -646,6 +679,16 @@ class DiscordVoiceService extends EventEmitter {
         content: `**${displayName || userId}:** ${transcript.slice(0, MAX_TRANSCRIPT_CHARS)}`,
         allowedMentions: { parse: [] },
       });
+      const reply = await this.generateVoiceReply(userId, transcript);
+      if (reply && this.listening && session === this.listenSession && this.consentedUsers.has(userId)) {
+        await this.transcriptChannel.send({
+          content: `**JARVIS → ${displayName || userId}:** ${reply}`,
+          allowedMentions: { parse: [] },
+        });
+        if (this.queue.length >= MAX_QUEUE) this.queue.shift();
+        this.queue.push(reply);
+        void this.playNext();
+      }
     } finally {
       if (this.transcriptionTasks.get(userId) === controller) this.transcriptionTasks.delete(userId);
       await fs.rm(tempDir, { recursive: true, force: true });
@@ -654,6 +697,7 @@ class DiscordVoiceService extends EventEmitter {
 
   withdrawConsent(userId) {
     this.consentedUsers.delete(userId);
+    this.userConversations.delete(userId);
     this.transcriptionQueue = this.transcriptionQueue.filter(utterance => utterance.userId !== userId);
     this.transcriptionTasks.get(userId)?.abort();
     const stream = this.audioStreams.get(userId);
@@ -669,6 +713,7 @@ class DiscordVoiceService extends EventEmitter {
     for (const controller of this.transcriptionTasks.values()) controller.abort();
     this.transcriptionTasks.clear();
     this.consentedUsers.clear();
+    this.userConversations.clear();
     this.transcriptionQueue.length = 0;
     this.transcriptChannel = null;
   }

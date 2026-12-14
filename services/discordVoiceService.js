@@ -92,7 +92,7 @@ function toAnnouncement(signal) {
   const confidence = numberOrNull(signal.confidence);
   const timestamp = Date.parse(signal.timestamp || signal.created_at || '');
   const ageMs = Date.now() - timestamp;
-  if (!asset || ![5, 15].includes(timeframe) || confidence === null || confidence < 60 ||
+  if (!asset || ![5, 15].includes(timeframe) || confidence === null || confidence < 60 || confidence > 100 ||
       !Number.isFinite(timestamp) || ageMs < -15_000 || ageMs > 120_000) return null;
 
   const side = ['UP', 'LONG'].includes(direction) ? 'UP' : 'DOWN';
@@ -659,7 +659,7 @@ class DiscordVoiceService extends EventEmitter {
       { role: 'user', content: transcript },
       { role: 'assistant', content: reply },
     ].slice(-24));
-    return reply.slice(0, MAX_SPEECH_CHARS * 3);
+    return reply.slice(0, MAX_SPEECH_CHARS);
   }
 
   async transcribeUtterance({ pcm, userId, displayName, session }) {

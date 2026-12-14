@@ -25,6 +25,7 @@ function enqueue(event) {
     message: String(event.message || "").slice(0, 300),
     confidence: Number.isFinite(Number(event.confidence)) ? Number(event.confidence) : null,
     brainScores: event.brainScores || null,
+    whaleActivity: event.whaleActivity && typeof event.whaleActivity === "object" ? event.whaleActivity : null,
     createdAt: new Date(now).toISOString()
   };
   if (queue.length >= 100) { queue.pop(); dropped++; }

@@ -132,7 +132,7 @@ class DiscordVoiceService extends EventEmitter {
 
   async handleCommand(message) {
     if (!message || message.author?.bot || !message.guild) return;
-    const [command, channelId] = String(message.content || '').trim().split(/\\s+/);
+    const [command, channelId] = String(message.content || '').trim().split(/\s+/);
     if (!['!join', '!leave'].includes((command || '').toLowerCase())) return;
     if (message.guild.id !== process.env.DISCORD_GUILD_ID) return;
 

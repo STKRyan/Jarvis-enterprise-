@@ -25,7 +25,7 @@ function safeEqual(a, b) {
 function readSession(req, res) {
   const raw = String(req.headers.cookie || '').split(';').map(x => x.trim())
     .find(x => x.startsWith(SESSION_COOKIE + '='));
-  const value = raw ? decodeURIComponent(raw.slice(SESSION_COOKIE.length + 1)) : '';
+  const value = raw ? raw.slice(SESSION_COOKIE.length + 1) : '';
   const [id, signature] = value.split('.');
   if (id && signature && safeEqual(sign(id), signature) && sessions.has(id)) {
     const session = sessions.get(id);

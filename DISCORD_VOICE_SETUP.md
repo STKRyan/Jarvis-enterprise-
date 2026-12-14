@@ -42,3 +42,13 @@ A `202` response means the event passed the voice-alert filter and was queued. A
 - `ffmpeg-static` supplies FFmpeg for audio conversion.
 - Speech audio is generated through Google Translate TTS; the service requires outbound network access.
 - This is an alert-only integration. It does not place, modify, or close trades.
+
+
+## Text commands
+
+In the configured Discord server, users can issue commands in a text channel:
+
+- `!join`: joins the voice channel the command author is currently connected to. If the author is not in a voice channel, use `!join <voice-channel-id>`; the configured `DISCORD_VOICE_CHANNEL_ID` is the final fallback.
+- `!leave`: retrieves the current guild voice connection and disconnects it.
+
+The bot requires the **Message Content Intent** enabled in the Discord Developer Portal, as well as View Channel, Send Messages, Connect, and Speak permissions. The service requests the Guilds, Guild Messages, Guild Voice States, and Message Content gateway intents. Only commands from the configured `DISCORD_GUILD_ID` are handled.

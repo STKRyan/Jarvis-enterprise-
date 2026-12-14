@@ -59,6 +59,7 @@ class DiscordVoiceService extends EventEmitter {
     this.seen = new Map();
     this.started = false;
     this.busy = false;
+    this.signalHandler = signal => this.publishSignal(signal);
   }
 
   async start() {
@@ -125,8 +126,8 @@ class DiscordVoiceService extends EventEmitter {
     if (!engine || typeof engine.on !== 'function') {
       throw new TypeError('Signal engine must expose an EventEmitter-compatible on(event, listener) API');
     }
-    engine.on(SIGNAL_EVENT, this.publishSignal.bind(this));
-    return () => engine.off?.(SIGNAL_EVENT, this.publishSignal);
+    engine.on(SIGNAL_EVENT, this.signalHandler);
+    return () => engine.off?.(SIGNAL_EVENT, this.signalHandler);
   }
 
   async playNext() {

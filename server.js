@@ -2,7 +2,8 @@
 const express = require("express");
 const path = require("path");
 const crypto = require("node:crypto");
-const { DiscordVoiceService } = require("./services/discordVoiceService");\nconst voiceAudioRoute = require("./routes/voiceAudio");
+const { DiscordVoiceService } = require("./services/discordVoiceService");
+const voiceAudioRoute = require("./routes/voiceAudio");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -13,7 +14,9 @@ app.use(express.static(path.join(__dirname, "public")));
 
 // The trading worker posts adjudicated signal events here. This web process only
 // relays confirmed signals to Discord; it does not calculate or execute trades.
-const discordVoice = new DiscordVoiceService();\napp.locals.discordVoice = discordVoice;\napp.use(voiceAudioRoute);
+const discordVoice = new DiscordVoiceService();
+app.locals.discordVoice = discordVoice;
+app.use(voiceAudioRoute);
 
 // Register listeners before startup so early failures are never emitted without a handler.
 discordVoice.on("ready", () => console.log("[discord-voice] connected"));

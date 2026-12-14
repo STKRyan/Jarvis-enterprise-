@@ -101,6 +101,13 @@ function evaluateSignal({ timeframe, candles: rawCandles, context = {}, weights 
     name, confidence: brainConfidence, direction: brainDirection, weight
   }));
   const events = [];
+  const whaleImbalance = Number(brains.whaleActivity.evidence.imbalance);
+  if (brains.whaleActivity.evidence.available && Number.isFinite(whaleImbalance)) events.push({
+    type: "WHALE_FLOW_UPDATE", priority: "HIGH", title: "Verified upstream whale-flow update",
+    message: `Upstream whale-flow imbalance: ${whaleImbalance.toFixed(4)}.`,
+    confidence: brains.whaleActivity.confidence,
+    whaleActivity: { imbalance: whaleImbalance, direction: whaleImbalance > 0 ? "BULLISH" : whaleImbalance < 0 ? "BEARISH" : "NEUTRAL", intensity: brains.whaleActivity.confidence, source: "upstream-context", observedAt: new Date().toISOString() }
+  });
   const volumeRatio = Number(brains.momentum.evidence.volumeRatio);
   if (Number.isFinite(volumeRatio) && volumeRatio >= 3) events.push({
     type: "WHALE_VOLUME_SPIKE", priority: "HIGH", title: "Unusual volume spike",

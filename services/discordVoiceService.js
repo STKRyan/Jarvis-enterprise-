@@ -138,7 +138,7 @@ class DiscordVoiceService extends EventEmitter {
 
     try {
       if (command.toLowerCase() === '!join') {
-        const requestedId = channelId || message.member?.voice?.channelId || process.env.DISCORD_VOICE_CHANNEL_ID;
+        const requestedId = message.member?.voice?.channelId || channelId || process.env.DISCORD_VOICE_CHANNEL_ID;
         if (!requestedId) {
           await message.reply('Join a voice channel first, or use !join <voice-channel-id>.');
           return;

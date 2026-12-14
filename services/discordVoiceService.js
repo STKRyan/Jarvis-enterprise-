@@ -570,13 +570,40 @@ class DiscordVoiceService extends EventEmitter {
     stream.on('close', finish);
   }
 
+  enqueueExternalPcm(userId, pcm) {
+    if (!this.listening || !this.transcriptChannel) {
+      return { accepted: false, reason: 'transcription_not_active' };
+    }
+    if (typeof userId !== 'string' || !SNOWFLAKE_PATTERN.test(userId)) {
+      return { accepted: false, reason: 'invalid_discord_user_id' };
+    }
+    if (!this.consentedUsers.has(userId)) {
+      return { accepted: false, reason: 'speaker_consent_required' };
+    }
+    if (!Buffer.isBuffer(pcm) || pcm.length === 0 || pcm.length > MAX_UTTERANCE_BYTES || pcm.length % 4 !== 0) {
+      return { accepted: false, reason: 'invalid_pcm_payload' };
+    }
+    if (this.transcriptionQueue.length >= MAX_TRANSCRIPTION_QUEUE) {
+      return { accepted: false, reason: 'transcription_queue_full' };
+    }
+
+    this.enqueueTranscription({
+      pcm,
+      userId,
+      displayName: this.consentedUsers.get(userId),
+      session: this.listenSession,
+    });
+    return { accepted: true, reason: 'queued' };
+  }
+
   enqueueTranscription(utterance) {
     if (this.transcriptionQueue.length >= MAX_TRANSCRIPTION_QUEUE) {
       console.warn('[discord-voice] Transcription queue is full; discarded one utterance.');
-      return;
+      return false;
     }
     this.transcriptionQueue.push(utterance);
     void this.processTranscriptionQueue();
+    return true;
   }
 
   async processTranscriptionQueue() {

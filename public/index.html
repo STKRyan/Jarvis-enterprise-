@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>JARVIS 3.0 — Command Interface</title>
+    <title>Core Metrics HUD — Jarvis Enterprises</title>\n    <link rel="stylesheet" href="/style.css">
     <style>
         :root {
             --bg: #03060b;
@@ -195,7 +195,43 @@
 
     </style>
 </head>
-<body>
+<body class="obsidian-theme">\n
+    <header class="top-telemetry">
+      <div class="hud-brand"><span class="brand-mark">J</span><span>CORE METRICS HUD</span></div>
+      <div class="telemetry-items">
+        <div class="status-item">SYSTEM: <span id="system-status" class="text-cyan">CHECKING</span></div>
+        <div class="status-item">LATENCY: <span id="latency">—</span></div>
+        <div class="status-item">ENGINE: <span class="text-cyan">JARVIS 3.0</span></div>
+        <div class="status-item security">PAPER MODE · EXECUTION LOCKED</div>
+      </div>
+    </header>
+    <main class="hud-grid">
+      <section class="brain-panel">
+        <div class="panel-kicker">CORE INTELLIGENCE</div>
+        <h2>CORE BRAIN</h2>
+        <div class="gauge-container" aria-label="Confidence unavailable until a verified signal is received">
+          <svg viewBox="0 0 100 100" role="img" aria-hidden="true">
+            <circle cx="50" cy="50" r="43" fill="none" stroke="#202b3b" stroke-width="8"/>
+            <circle cx="50" cy="50" r="43" fill="none" stroke="#00f2fe" stroke-width="8" stroke-dasharray="270" stroke-dashoffset="270" transform="rotate(-90 50 50)"/>
+          </svg>
+          <div class="gauge-value">—<small>CONFIDENCE</small></div>
+        </div>
+        <p id="brain-status">Awaiting verified market signal</p>
+        <div class="brain-meta"><span>UTC</span><strong id="utc-clock">—</strong></div>
+        <div class="brain-meta"><span>DATA STATE</span><strong id="feed-state">NOT CONNECTED</strong></div>
+        <button class="hud-action" id="open-calls" type="button">OPEN INITIAL CALLS MODULE <span>↗</span></button>
+        <p class="hud-disclaimer">No confidence score or market call is displayed without validated source data.</p>
+      </section>
+      <section class="scanner-panel" id="market-scanner">
+        <div class="scanner-heading"><div><div class="panel-kicker">STANDALONE CORE HUB</div><h2>7-MARKET DUAL SCANNER</h2></div><span class="scanner-tag">5M / 15M ISOLATED</span></div>
+        <div class="scanner-subtitle">Separate market streams · no mixed timeframe timers</div>
+        <div class="market-grid">
+          <article class="market-card" data-market="BTC"><div class="market-top"><strong>BTC/USDT</strong><span class="feed-dot"></span></div><div class="market-price">—</div><div class="market-state">AWAITING VERIFIED FEED</div><div class="timeframe-row"><span>5M <b>—</b></span><span>15M <b>—</b></span></div></article><article class="market-card" data-market="ETH"><div class="market-top"><strong>ETH/USDT</strong><span class="feed-dot"></span></div><div class="market-price">—</div><div class="market-state">AWAITING VERIFIED FEED</div><div class="timeframe-row"><span>5M <b>—</b></span><span>15M <b>—</b></span></div></article><article class="market-card" data-market="SOL"><div class="market-top"><strong>SOL/USDT</strong><span class="feed-dot"></span></div><div class="market-price">—</div><div class="market-state">AWAITING VERIFIED FEED</div><div class="timeframe-row"><span>5M <b>—</b></span><span>15M <b>—</b></span></div></article><article class="market-card" data-market="XRP"><div class="market-top"><strong>XRP/USDT</strong><span class="feed-dot"></span></div><div class="market-price">—</div><div class="market-state">AWAITING VERIFIED FEED</div><div class="timeframe-row"><span>5M <b>—</b></span><span>15M <b>—</b></span></div></article><article class="market-card" data-market="DOGE"><div class="market-top"><strong>DOGE/USDT</strong><span class="feed-dot"></span></div><div class="market-price">—</div><div class="market-state">AWAITING VERIFIED FEED</div><div class="timeframe-row"><span>5M <b>—</b></span><span>15M <b>—</b></span></div></article><article class="market-card" data-market="BNB"><div class="market-top"><strong>BNB/USDT</strong><span class="feed-dot"></span></div><div class="market-price">—</div><div class="market-state">AWAITING VERIFIED FEED</div><div class="timeframe-row"><span>5M <b>—</b></span><span>15M <b>—</b></span></div></article><article class="market-card" data-market="HYPE"><div class="market-top"><strong>HYPE/USDT</strong><span class="feed-dot"></span></div><div class="market-price">—</div><div class="market-state">AWAITING VERIFIED FEED</div><div class="timeframe-row"><span>5M <b>—</b></span><span>15M <b>—</b></span></div></article>
+        </div>
+        <div class="scanner-footer"><span class="pulse-dot"></span> PAPER-FIRST · LIVE DATA NOT YET VERIFIED</div>
+      </section>
+    </main>
+
     <div class="frame">
         <div class="column leftcol">
             <header class="top">
@@ -463,5 +499,5 @@
         });
 
     </script>
-</body>
+    <script src="/script.js" defer></script>\n</body>
 </html>

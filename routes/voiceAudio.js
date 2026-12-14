@@ -8,14 +8,13 @@ const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 
 function authorized(req) {
   const expected = process.env.VOICE_SERVICE_TOKEN || '';
-  const supplied = String(req.get('authorization') || '').replace(/^Bearer\\s+/i, '');
+  const supplied = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!expected || supplied.length !== expected.length) return false;
   return crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected));
 }
 
-// Accept one binary audio payload per request. Supported content types include
-// audio/* and application/octet-stream. The payload is handed to the voice
-// service as an "externalAudio" event for a downstream decoder/processor.
+// Accept one binary audio payload per request. The request body is buffered
+// with a strict 10 MB cap; this endpoint is not a chunked streaming protocol.
 router.post(
   '/api/voice/audio',
   express.raw({
@@ -42,14 +41,13 @@ router.post(
       receivedAt: new Date().toISOString(),
     };
 
-    // Consumers can subscribe to this event and pass the Buffer into the
-    // appropriate decoder. No codec/sample-rate assumptions are made here.
+    // Downstream voice processing must subscribe to this event.
     voiceService.emit('externalAudio', req.body, metadata);
 
     return res.status(202).json({
       accepted: true,
       bytesReceived: req.body.length,
-      processing: 'queued-for-downstream-consumer',
+      processing: 'awaiting-downstream-consumer',
     });
   }
 );

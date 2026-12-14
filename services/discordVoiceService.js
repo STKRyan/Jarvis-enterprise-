@@ -30,6 +30,7 @@ const MAX_QUEUE = 20;
 const MAX_SPEECH_CHARS = 240;
 const DEDUPE_TTL_MS = 10 * 60 * 1000;
 const EXPECTED_APPLICATION_ID = '1581413296446378006';
+const EXPECTED_VOICE_CHANNEL_ID = '1575642619349041244';
 const SNOWFLAKE_PATTERN = /^\d{17,20}$/;
 
 function numberOrNull(value) {
@@ -65,8 +66,8 @@ function toAnnouncement(signal) {
   const side = ['UP', 'LONG'].includes(direction) ? 'UP' : 'DOWN';
   const entry = numberOrNull(signal.entry);
   const confidenceText = Math.round(confidence);
-  const entryText = entry === null ? '' : \`, entry \${entry}\`;
-  const message = \`Jarvis confirmed \${asset}, \${timeframe} minute, \${side}. Confidence \${confidenceText} percent\${entryText}.\`;
+  const entryText = entry === null ? '' : `, entry ${entry}`;
+  const message = `Jarvis confirmed ${asset}, ${timeframe} minute, ${side}. Confidence ${confidenceText} percent${entryText}.`;
   return { message: message.slice(0, MAX_SPEECH_CHARS), key: String(signal.id || signal.signal_id || [asset, timeframe, side, signal.created_at || signal.timestamp || ''].join(':')) };
 }
 
@@ -105,7 +106,7 @@ class DiscordVoiceService extends EventEmitter {
 
   validateSnowflake(value, name) {
     if (typeof value !== 'string' || !SNOWFLAKE_PATTERN.test(value)) {
-      throw new Error(\`\${name} is missing or is not a valid Discord ID\`);
+      throw new Error(`${name} is missing or is not a valid Discord ID`);
     }
     return value;
   }
@@ -147,7 +148,7 @@ class DiscordVoiceService extends EventEmitter {
       await this.client.login(DISCORD_BOT_TOKEN);
       const actualBotId = this.client.user?.id;
       if (actualBotId !== EXPECTED_APPLICATION_ID) {
-        const error = new Error(\`Authenticated bot identity mismatch: expected \${EXPECTED_APPLICATION_ID}, received \${actualBotId || 'unknown'}\`);
+        const error = new Error(`Authenticated bot identity mismatch: expected ${EXPECTED_APPLICATION_ID}, received ${actualBotId || 'unknown'}`);
         this.logError('identity_verification', error, { expectedApplicationId: EXPECTED_APPLICATION_ID, actualBotId: actualBotId || null });
         await this.stop();
         throw error;
@@ -183,27 +184,58 @@ class DiscordVoiceService extends EventEmitter {
     this.validateSnowflake(guildId, 'requested guild ID');
     this.validateSnowflake(channelId, 'requested voice channel ID');
 
+    const idCheck = {
+      configuredChannelId,
+      requestedChannelId: channelId,
+      expectedChannelId: EXPECTED_VOICE_CHANNEL_ID,
+      configuredGuildId,
+      requestedGuildId: guildId,
+      validation: 'pending',
+    };
+    console.info('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_check', ...idCheck }));
+
+    if (configuredChannelId !== EXPECTED_VOICE_CHANNEL_ID) {
+      idCheck.validation = 'failed_configured_channel_mismatch';
+      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
+      throw new Error('DISCORD_VOICE_CHANNEL_ID must equal the approved voice channel ID');
+    }
     if (guildId !== configuredGuildId) {
+      idCheck.validation = 'failed_guild_mismatch';
+      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
       throw new Error('Join rejected: requested guild does not match DISCORD_GUILD_ID');
     }
-    if (channelId !== configuredChannelId) {
-      throw new Error('Join rejected: requested channel does not match DISCORD_VOICE_CHANNEL_ID');
+    if (channelId !== configuredChannelId || channelId !== EXPECTED_VOICE_CHANNEL_ID) {
+      idCheck.validation = 'failed_requested_channel_mismatch';
+      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
+      throw new Error('Join rejected: requested channel does not match the approved DISCORD_VOICE_CHANNEL_ID');
     }
     if (!this.client?.user || this.client.user.id !== EXPECTED_APPLICATION_ID) {
+      idCheck.validation = 'failed_bot_identity';
+      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
       throw new Error('Join rejected: authenticated bot identity has not been verified');
     }
 
     const guild = await this.client.guilds.fetch(configuredGuildId);
     if (guild.id !== configuredGuildId) {
+      idCheck.validation = 'failed_fetched_guild_mismatch';
+      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck, fetchedGuildId: guild?.id || null }));
       throw new Error('Fetched guild does not match DISCORD_GUILD_ID');
     }
     const channel = await guild.channels.fetch(configuredChannelId);
+    idCheck.fetchedChannelId = channel?.id || null;
+    idCheck.fetchedChannelGuildId = channel?.guildId || null;
     if (!channel || ![ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type)) {
-      throw new Error('Configured target is not a voice or stage channel');
+      idCheck.validation = 'failed_channel_missing_or_not_voice';
+      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
+      throw new Error('Configured target is missing or is not a voice or stage channel');
     }
     if (channel.guildId !== configuredGuildId) {
+      idCheck.validation = 'failed_channel_wrong_guild';
+      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
       throw new Error('Configured voice channel does not belong to DISCORD_GUILD_ID');
     }
+    idCheck.validation = 'passed';
+    console.info('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
 
     const botMember = guild.members.me || await guild.members.fetch(this.client.user.id);
     const permissions = channel.permissionsFor(botMember);
@@ -219,7 +251,7 @@ class DiscordVoiceService extends EventEmitter {
       .filter(([, flag]) => !permissions.has(flag))
       .map(([name]) => name);
     if (missingPermissions.length) {
-      const error = new Error(\`Bot is missing effective channel permissions: \${missingPermissions.join(', ')}\`);
+      const error = new Error(`Bot is missing effective channel permissions: ${missingPermissions.join(', ')}`);
       this.logError('channel_permission_check', error, {
         guildId: configuredGuildId,
         channelId: configuredChannelId,
@@ -228,6 +260,17 @@ class DiscordVoiceService extends EventEmitter {
       throw error;
     }
 
+    console.info('[discord-voice]', JSON.stringify({
+      event: 'voice_join_attempt',
+      configuredChannelId,
+      requestedChannelId: channelId,
+      fetchedChannelId: channel.id,
+      guildId: guild.id,
+      botId: this.client.user.id,
+      validation: 'passed',
+      permissions: { viewChannel: true, connect: true, speak: true },
+      timestamp: new Date().toISOString(),
+    }));
     const current = getVoiceConnection(configuredGuildId);
     if (current) current.destroy();
     this.connection = joinVoiceChannel({
@@ -238,6 +281,16 @@ class DiscordVoiceService extends EventEmitter {
       selfMute: false,
     });
     this.connection.subscribe(this.player);
+    this.connection.on('stateChange', (oldState, newState) => {
+      console.info('[discord-voice]', JSON.stringify({
+        event: 'voice_connection_state_change',
+        from: oldState.status,
+        to: newState.status,
+        guildId: configuredGuildId,
+        channelId: configuredChannelId,
+        timestamp: new Date().toISOString(),
+      }));
+    });
     this.connection.on(VoiceConnectionStatus.Disconnected, async () => {
       const connection = this.connection;
       try {
@@ -285,7 +338,7 @@ class DiscordVoiceService extends EventEmitter {
           process.env.DISCORD_GUILD_ID,
           process.env.DISCORD_VOICE_CHANNEL_ID
         );
-        await message.reply(\`Joined configured voice channel: \${channel.name}\`);
+        await message.reply(`Joined configured voice channel: ${channel.name}`);
         return;
       }
 
@@ -306,7 +359,7 @@ class DiscordVoiceService extends EventEmitter {
         command: command.toLowerCase(),
       });
       this.emit('error', error);
-      await message.reply(\`Voice command failed: \${error.message}\`).catch(() => {});
+      await message.reply(`Voice command failed: ${error.message}`).catch(() => {});
     }
   }
 

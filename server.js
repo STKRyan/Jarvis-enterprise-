@@ -23,7 +23,7 @@ discordVoice.on("error", error => console.error("[discord-voice] error:", error.
 
 app.post("/api/internal/signals", (req, res) => {
   const expected = process.env.JARVIS_SIGNAL_WEBHOOK_TOKEN || "";
-  const supplied = String(req.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const supplied = String(req.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!expected || supplied.length !== expected.length ||
       !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
     return res.status(401).json({ error: "Unauthorized" });

@@ -20,10 +20,10 @@ This is a static site and can be hosted on a free static-site tier. Configure th
 
 ## Website conversational assistant
 
-The Express website includes a browser assistant panel:
+The Express website includes a browser assistant panel. Deploy this as the Node/Express web service on Render; a static GitHub Pages deployment cannot run these API routes:
 - Typed chat posts to `/api/assistant/chat`.
 - A user-started microphone recording is sent to `/api/assistant/voice`, transcribed, passed to the LLM, and returned as synthesized speech.
-- A user-started screen share uses the browser's `getDisplayMedia()` permission prompt. The page previews the share locally and submits a still frame about every five seconds to `/api/assistant/screen` for vision analysis. This is **sampled frame analysis**, not a continuous WebRTC video stream. A WebRTC media relay/SFU and a receiving analysis worker are still required for continuous live video.
+- A user-started screen share uses the browser's `getDisplayMedia()` permission prompt. The page previews the share locally and submits a still frame about every five seconds to `/api/assistant/screen` for vision analysis. Those frames are sent to the configured AI provider for analysis; do not share sensitive screens. This is **sampled frame analysis**, not a continuous WebRTC video stream. A WebRTC media relay/SFU and a receiving analysis worker are still required for continuous live video.
 - Browser sessions receive signed, HttpOnly cookies and separate in-memory conversation histories. Sessions and conversation state reset when the web process restarts; this is not a replacement for authenticated account-level identity.
 
 ### Required website environment variables

@@ -19,6 +19,8 @@ function hashRateKey(value) {
   const secret = process.env.AUTH_RATE_LIMIT_SECRET || process.env.DATABASE_URL || "jarvis-email-auth-rate-limit";
   return crypto.createHmac("sha256", secret).update(value).digest("hex");
 }
+function ownerEmails() { return new Set(String(process.env.JARVIS_OWNER_EMAILS || "rneal024@gmail.com,stkryanyt@gmail.com").split(",").map(normalizeEmail).filter(Boolean)); }
+function isOwnerEmail(email) { return ownerEmails().has(normalizeEmail(email)); }
 function validEmail(email) {
   return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
@@ -122,8 +124,8 @@ async function verifyEmail({ token, pool = getPool() }) {
     if (!found.rowCount) return false;
     await client.query("UPDATE local_auth_email_verification_tokens SET consumed_at = NOW() WHERE id = $1", [found.rows[0].token_id]);
     await client.query(
-      "UPDATE local_auth_users SET email_verified = TRUE, account_status = 'active', updated_at = NOW() WHERE id = $1 AND account_status = 'pending_verification'",
-      [found.rows[0].user_id]
+      "UPDATE local_auth_users SET email_verified = TRUE, account_status = 'active', role = CASE WHEN email_normalized = ANY($2::text[]) THEN 'owner' ELSE role END, updated_at = NOW() WHERE id = $1 AND account_status = 'pending_verification'",
+      [found.rows[0].user_id, Array.from(ownerEmails())]
     );
     await client.query(
       "UPDATE local_auth_email_verification_tokens SET consumed_at = NOW() WHERE user_id = $1 AND consumed_at IS NULL",
@@ -137,7 +139,7 @@ async function login({ email, password, ip, pool = getPool() }) {
   const normalized = normalizeEmail(email);
   await enforceRateLimit({ ip, email: normalized, action: "login", pool });
   const result = await pool.query(
-    "SELECT id, password_hash, account_status, email_verified, credential_version FROM local_auth_users WHERE email_normalized = $1",
+    "SELECT id, email, password_hash, account_status, email_verified, credential_version, role FROM local_auth_users WHERE email_normalized = $1",
     [normalized]
   );
   const user = result.rows[0];
@@ -147,18 +149,22 @@ async function login({ email, password, ip, pool = getPool() }) {
     error.code = "INVALID_CREDENTIALS";
     throw error;
   }
+  if (isOwnerEmail(normalized) && user.role !== "owner") {
+    await pool.query("UPDATE local_auth_users SET role = 'owner', updated_at = NOW() WHERE id = $1", [user.id]);
+    user.role = "owner";
+  }
   const token = makeToken();
   await pool.query(
     "INSERT INTO local_auth_sessions (id, user_id, token_hash, credential_version, expires_at) VALUES ($1, $2, $3, $4, NOW() + INTERVAL '7 days')",
     [crypto.randomUUID(), user.id, hashToken(token), user.credential_version]
   );
-  return { token, user: { id: user.id, email: normalized } };
+  return { token, user: { id: user.id, email: normalized, role: user.role || "user" } };
 }
 
 async function authenticateSession(token, pool = getPool()) {
   if (typeof token !== "string" || token.length < 32 || token.length > 128) return null;
   const result = await pool.query(`
-    SELECT u.id, u.email, u.credential_version, s.id AS session_id
+    SELECT u.id, u.email, u.role, u.credential_version, s.id AS session_id
     FROM local_auth_sessions s
     JOIN local_auth_users u ON u.id = s.user_id
     WHERE s.token_hash = $1 AND s.expires_at > NOW()
@@ -167,7 +173,7 @@ async function authenticateSession(token, pool = getPool()) {
   `, [hashToken(token)]);
   if (!result.rowCount) return null;
   await pool.query("UPDATE local_auth_sessions SET last_seen_at = NOW() WHERE id = $1", [result.rows[0].session_id]);
-  return { id: result.rows[0].id, email: result.rows[0].email, sessionId: result.rows[0].session_id };
+  return { id: result.rows[0].id, email: result.rows[0].email, role: result.rows[0].role || "user", sessionId: result.rows[0].session_id };
 }
 
 async function logout(token, pool = getPool()) {

@@ -225,40 +225,69 @@ def poly_points(payload):
         if isinstance(payload.get(key),list): return payload[key]
     return []
 
+POLY_BUCKET_SECONDS = {1:60, 5:300, 30:1800, 180:10800, 720:43200}
+
+def poly_next_cursor(payload):
+    pagination=payload.get("pagination",{}) if isinstance(payload,dict) else {}
+    return (pagination.get("next_cursor") if isinstance(pagination,dict) else None) or (payload.get("next_cursor") if isinstance(payload,dict) else None)
+
+def poly_lifetime_history(token,bucket_seconds=10800):
+    """Fetch the full token lifetime using the API's unbounded interval preset."""
+    out=[]; cursor=None; seen=set()
+    for _ in range(10000):
+        params={"token_id":token,"interval":"max","bucket_seconds":bucket_seconds,"limit":10000}
+        if cursor: params["cursor"]=cursor
+        payload=get_json(POLY_DATA+"/v2/prices-history?"+urllib.parse.urlencode(params))
+        out.extend(poly_points(payload))
+        next_cursor=poly_next_cursor(payload)
+        if not next_cursor: return out
+        if next_cursor in seen: raise RuntimeError("Polymarket lifetime cursor repeated; stopping to prevent duplicate-page loop")
+        seen.add(next_cursor); cursor=next_cursor; time.sleep(.08)
+    raise RuntimeError("Polymarket lifetime history exceeded 10000 pages; refusing to report an incomplete backfill as complete")
+
 def poly_history(token,start,end,fidelity):
+    """Fetch recent fine-grain history; explicit API windows are capped at 15 days."""
     out=[]; window_start=start
-    bucket_seconds=max(60,min(86400,int(fidelity)*60))
+    bucket_seconds=POLY_BUCKET_SECONDS[int(fidelity)]
     while window_start<end:
         window_end=min(end,window_start+POLY_CHUNK)
         cursor=None; seen=set()
-        while True:
+        for _ in range(10000):
             params={"token_id":token,"start":window_start,"end":window_end,
                     "bucket_seconds":bucket_seconds,"limit":10000}
             if cursor: params["cursor"]=cursor
             payload=get_json(POLY_DATA+"/v2/prices-history?"+urllib.parse.urlencode(params))
             out.extend(poly_points(payload))
-            pagination=payload.get("pagination",{}) if isinstance(payload,dict) else {}
-            next_cursor=(pagination.get("next_cursor") if isinstance(pagination,dict) else None) or (payload.get("next_cursor") if isinstance(payload,dict) else None)
+            next_cursor=poly_next_cursor(payload)
             if not next_cursor: break
             if next_cursor in seen: raise RuntimeError("Polymarket pagination cursor repeated; stopping to prevent duplicate-page loop")
-            seen.add(next_cursor); cursor=next_cursor
-            time.sleep(.08)
+            seen.add(next_cursor); cursor=next_cursor; time.sleep(.08)
+        else:
+            raise RuntimeError("Polymarket recent history exceeded 10000 pages")
         window_start=window_end+1; time.sleep(.08)
     return out
 
-def ingest_poly(store,asset,start,end,fidelity):
-    count=0
+def ingest_poly(store,asset,start,end,fidelity,recent_days=60):
+    count=0; recent_start=max(start,end-int(recent_days)*86400)
+    recent_bucket=POLY_BUCKET_SECONDS[int(fidelity)]
     for m in poly_markets(asset):
         mid=str(m.get("conditionId") or m.get("id")); title=str(m.get("question") or m.get("title") or "")
         for token,outcome,outcome_index in token_outcomes(m):
-            for point in poly_history(token,start,end,fidelity):
-                raw=point.get("price",point.get("p"))
-                ts=point.get("timestamp",point.get("t",point.get("ts")))
-                p=probability(raw)
-                if p is None or ts is None: continue
-                stamp=dt.datetime.fromtimestamp(int(ts),dt.timezone.utc).replace(tzinfo=None)
-                metadata={"market":m,"outcome":outcome,"outcome_index":outcome_index}
-                count+=store.insert(("polymarket",asset,mid,token,title,stamp,fidelity,p,float(raw),json.dumps(metadata,default=str)))
+            # Permanent 3-hour history covers each outcome token's entire market life.
+            batches=((poly_lifetime_history(token,10800),10800),
+                     (poly_history(token,recent_start,end,fidelity),recent_bucket))
+            for points,requested_bucket in batches:
+                for point in points:
+                    raw=point.get("price",point.get("p"))
+                    ts=point.get("timestamp",point.get("t",point.get("ts")))
+                    p=probability(raw)
+                    if p is None or ts is None: continue
+                    stamp=dt.datetime.fromtimestamp(int(ts),dt.timezone.utc).replace(tzinfo=None)
+                    resolution=point.get("resolution_seconds")
+                    interval_minutes=(int(resolution)//60 if resolution is not None else requested_bucket//60)
+                    metadata={"market":m,"outcome":outcome,"outcome_index":outcome_index,
+                              "resolution_seconds":resolution,"requested_bucket_seconds":requested_bucket}
+                    count+=store.insert(("polymarket",asset,mid,token,title,stamp,interval_minutes,p,float(raw),json.dumps(metadata,default=str)))
     return count
 
 def main(argv=None):
@@ -269,11 +298,12 @@ def main(argv=None):
     ap.add_argument("--providers",nargs="+",choices=("kalshi","polymarket"),default=["kalshi","polymarket"])
     ap.add_argument("--start"); ap.add_argument("--end")
     ap.add_argument("--interval",type=int,choices=(1,60,1440),default=60)
-    ap.add_argument("--fidelity",type=int,choices=(1,5,15,60,1440),default=5,help="Polymarket Data API v2 bucket size in minutes (1m best for recent data; 5m is a broader backfill default)")
+    ap.add_argument("--fidelity",type=int,choices=(1,5,30,180,720),default=5,help="Recent Polymarket bucket in minutes: 1, 5, 30, 180 or 720; whole-life archive is also fetched at 3h")
+    ap.add_argument("--recent-days",type=int,default=60,help="Recent fine-grain Polymarket lookback (default 60; 1m data is only retained for at least 7 days)")
     ap.add_argument("--dry-run",action="store_true"); ap.add_argument("--verbose",action="store_true")
     a=ap.parse_args(argv); logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO)
-    end=epoch(a.end,dt.datetime.now(dt.timezone.utc)); start=epoch(a.start,dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=30))
-    if start>=end or a.fidelity<1: ap.error("start must precede end and fidelity must be positive")
+    end=epoch(a.end,dt.datetime.now(dt.timezone.utc)); start=epoch(a.start,dt.datetime(2020,1,1,tzinfo=dt.timezone.utc))
+    if start>=end or a.recent_days<1: ap.error("start must precede end and recent-days must be positive")
     db_path=a.db or (os.environ.get("DATABASE_URL") if a.backend=="postgres" else None) or "jarvis_market_history.sqlite"
     if a.backend=="postgres" and not db_path:
         ap.error("--backend postgres requires --db or DATABASE_URL")
@@ -288,7 +318,7 @@ def main(argv=None):
                         if provider=="kalshi": kalshi_cutoff(); count=len(kalshi_markets(asset,start,end))
                         else: count=len(poly_markets(asset))
                     elif provider=="kalshi": count=ingest_kalshi(store,asset,start,end,a.interval)
-                    else: count=ingest_poly(store,asset,start,end,a.fidelity)
+                    else: count=ingest_poly(store,asset,start,end,a.fidelity,a.recent_days)
                     status="dry_run" if a.dry_run else "success"; error=None
                     logging.info("%s %s: %s markets/rows=%d",provider,asset,status,count)
                 except Exception as e:

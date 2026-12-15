@@ -140,10 +140,12 @@ test("PostgreSQL integration suite (set TEST_DATABASE_URL to an isolated test da
 
     await t.test("rate limiting is shared through PostgreSQL", async () => {
       for (let i = 0; i < 10; i++) {
-        await auth.enforceRateLimit({ ip: "rate-test-ip", email: `rate-${i}@example.test`, action: "test", pool });
+        const rateIp = `rate-test-${crypto.randomUUID()}`;
+      for (let i = 0; i < 10; i++) {
+        await auth.enforceRateLimit({ ip: rateIp, email: `rate-${i}@example.test`, action: "test", pool });
       }
       await assert.rejects(
-        auth.enforceRateLimit({ ip: "rate-test-ip", email: "rate-final@example.test", action: "test", pool }),
+        auth.enforceRateLimit({ ip: rateIp, email: "rate-final@example.test", action: "test", pool }),
         { code: "RATE_LIMITED" }
       );
     });

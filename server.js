@@ -34,7 +34,8 @@ discordVoice.on("error", error => console.error("[discord-voice] error:", JSON.s
 
 // Render can briefly overlap the old and new background-worker instances during a rolling deploy.
  // Give the previous process time to receive SIGTERM and release its single Discord Gateway/voice session.
-const voiceStartDelayMs = Math.max(0, Math.min(60_000, Number(process.env.DISCORD_VOICE_START_DELAY_MS ?? 20_000) || 0));
+const configuredVoiceStartDelayMs = Math.max(0, Math.min(60_000, Number(process.env.DISCORD_VOICE_START_DELAY_MS ?? 20_000) || 0));
+const voiceStartDelayMs = configuredVoiceStartDelayMs + Math.floor(Math.random() * 5_000);
 const voiceStartupTimer = setTimeout(() => {
   void discordVoice.start().catch(error => console.error("[discord-voice] startup failed:", JSON.stringify({
     name: error?.name || null,

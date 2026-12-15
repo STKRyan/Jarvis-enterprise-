@@ -37,7 +37,7 @@
   panel.setAttribute("aria-label", "Historical market data");
   panel.innerHTML = `
     <div class="jh-head"><div><div class="jh-title">JARVIS MARKET HISTORY</div><div class="jh-muted">Kalshi + Polymarket historical probability records</div></div><button id="jhClose" class="jh-controls">CLOSE ✕</button></div>
-    <div class="jh-controls"><label>Asset <select id="jhAsset"></select></label><label>Provider <select id="jhProvider"><option value="polymarket">Polymarket</option><option value="kalshi">Kalshi</option></select></label><label>Market / outcome <select id="jhMarket"><option value="">No imported markets</option></select></label><button id="jhRefresh" type="button">REFRESH</button></div>
+    <div class="jh-controls"><label>Asset <select id="jhAsset"></select></label><label>Provider <select id="jhProvider"><option value="polymarket">Polymarket</option><option value="kalshi">Kalshi</option></select></label><label>Market / outcome <select id="jhMarket"><option value="">No imported markets</option></select></label><label>Resolution <select id="jhResolution"><option value="">Select resolution</option></select></label><button id="jhRefresh" type="button">REFRESH</button></div>
     <div id="jhStatus" role="status">Loading historical data status…</div>
     <div id="jhSummary" class="jh-grid"></div>
     <canvas id="jhChart" width="1200" height="240" aria-label="Historical probability chart"></canvas>
@@ -101,6 +101,7 @@
       option.value=JSON.stringify([market.marketId,market.tokenId||""]);
       option.textContent=[market.title,market.outcome].filter(Boolean).join(" · ").slice(0,180);
       option.title=market.title+" · "+market.outcome+" · "+market.rows+" rows";
+      option.dataset.intervals=JSON.stringify(market.intervals||[]);
       select.appendChild(option);
     }
     if(!select.options.length){
@@ -109,7 +110,23 @@
       status(data.message||"No history imported for this asset/provider yet.");
       return;
     }
+    updateResolutions();
     await loadSeries();
+  }
+  function updateResolutions() {
+    const selected=$("jhMarket").selectedOptions[0];
+    let intervals=[];
+    try { intervals=JSON.parse(selected?.dataset.intervals||"[]"); } catch (_) {}
+    const resolution=$("jhResolution"); resolution.replaceChildren();
+    for(const minutes of intervals){
+      const option=document.createElement("option");
+      option.value=String(minutes);
+      option.textContent=minutes===0?"Exact / settlement tick":(minutes>=60?(minutes/60)+"h":minutes+"m");
+      resolution.appendChild(option);
+    }
+    if(intervals.includes(180)) resolution.value="180";
+    else if(intervals.includes(5)) resolution.value="5";
+    else if(intervals.length) resolution.value=String(intervals[0]);
   }
   async function loadSeries() {
     const asset=$("jhAsset").value,provider=$("jhProvider").value;
@@ -117,8 +134,10 @@
     try { selection=JSON.parse($("jhMarket").value); } catch (_) { selection=null; }
     if(!Array.isArray(selection)||selection.length!==2){draw([]);return;}
     const marketId=selection[0],tokenId=selection[1];
+    const intervalMinutes=$("jhResolution").value;
+    if(intervalMinutes===""){draw([]);return;}
     status("Loading "+asset+" "+provider+" historical market…");
-    const response=await fetch("/api/market-history/series?asset="+encodeURIComponent(asset)+"&provider="+encodeURIComponent(provider)+"&market_id="+encodeURIComponent(marketId)+"&token_id="+encodeURIComponent(tokenId)+"&limit=500",{cache:"no-store"});
+    const response=await fetch("/api/market-history/series?asset="+encodeURIComponent(asset)+"&provider="+encodeURIComponent(provider)+"&market_id="+encodeURIComponent(marketId)+"&token_id="+encodeURIComponent(tokenId)+"&interval_minutes="+encodeURIComponent(intervalMinutes)+"&limit=500",{cache:"no-store"});
     const data=await response.json(); if(!response.ok) throw new Error(data.error||"Could not load history.");
     draw(data.points||[]);
     $("jhRows").replaceChildren();
@@ -139,5 +158,6 @@
   $("jhRefresh").onclick=refresh;
   $("jhAsset").onchange=refresh;
   $("jhProvider").onchange=refresh;
-  $("jhMarket").onchange=loadSeries;
+  $("jhMarket").onchange=()=>{updateResolutions();loadSeries();};
+  $("jhResolution").onchange=loadSeries;
 })();

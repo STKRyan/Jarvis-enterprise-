@@ -792,7 +792,7 @@ class DiscordVoiceService extends EventEmitter {
     }
 
     if (!process.env.GEMINI_API_KEY?.trim() && !process.env.JARVIS_WORKER_SHARED_TOKEN?.trim() && !process.env.VOICE_SERVICE_TOKEN?.trim()) {
-      throw new Error('Voice conversation requires GEMINI_API_KEY or VOICE_SERVICE_TOKEN linked to the Jarvis AI web service.');
+      throw new Error('Voice conversation requires GEMINI_API_KEY or JARVIS_WORKER_SHARED_TOKEN matching the Jarvis AI web service.');
     }
     const receiver = this.connection.receiver;
     if (!receiver?.speaking) throw new Error('Discord voice receiver is unavailable');

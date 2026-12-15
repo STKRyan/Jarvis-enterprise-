@@ -185,6 +185,7 @@ class DiscordVoiceService extends EventEmitter {
     this.marketPollTimer = null;
     this.marketPollBusy = false;
     this.marketPollLastErrorAt = 0;
+    this.lastMarketSummaryRound = null;
     this.signalHandler = signal => this.publishSignal(signal);
     this.messageHandler = message => { void this.handleCommand(message); };
     this.speakingHandler = userId => this.handleSpeaking(userId);
@@ -524,6 +525,7 @@ class DiscordVoiceService extends EventEmitter {
     if (this.marketPollBusy || !this.started) return;
     this.marketPollBusy = true;
     const baseUrl = (process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com').replace(/\/+$/, '');
+    const scans = {};
     try {
       for (const interval of ['5m', '15m']) {
         const response = await fetch(`${baseUrl}/api/market/scan?interval=${interval}`, {
@@ -533,11 +535,13 @@ class DiscordVoiceService extends EventEmitter {
         if (!response.ok) throw new Error(`Market scan ${interval} returned HTTP ${response.status}`);
         const payload = await response.json();
         const markets = Array.isArray(payload?.markets) ? payload.markets : [];
+        scans[interval] = markets;
         for (const market of markets) {
           const signal = marketScanToSignal(market, interval);
           if (signal) this.publishSignal(signal);
         }
       }
+      if (scans['5m']?.length && scans['15m']?.length) this.publishMarketSummary(scans);
     } catch (error) {
       if (Date.now() - this.marketPollLastErrorAt > 60_000) {
         this.marketPollLastErrorAt = Date.now();
@@ -546,6 +550,42 @@ class DiscordVoiceService extends EventEmitter {
     } finally {
       this.marketPollBusy = false;
     }
+  }
+
+  publishMarketSummary(scans) {
+    const now = Date.now();
+    const roundStart = Math.floor(now / 900_000) * 900_000;
+    if (this.lastMarketSummaryRound === roundStart) return false;
+    const btc5 = scans['5m'].find(item => String(item.symbol).toUpperCase() === 'BTC');
+    const btc15 = scans['15m'].find(item => String(item.symbol).toUpperCase() === 'BTC');
+    if (!btc5 || !btc15) return false;
+    const describe = item => {
+      const call = String(item.call || 'WAIT').toUpperCase();
+      const score = Number.isFinite(Number(item.score)) ? Math.round(Number(item.score)) : 0;
+      const move = Number.isFinite(Number(item.netReturnPct)) ? Number(item.netReturnPct).toFixed(2) : '0.00';
+      const volume = Number.isFinite(Number(item.volumeExpansion)) ? Number(item.volumeExpansion).toFixed(2) : '1.00';
+      return `${call}, score ${score}, five-candle move ${move} percent, volume ${volume} times baseline`;
+    };
+    const otherSetups = scans['5m']
+      .filter(item => String(item.symbol).toUpperCase() !== 'BTC' &&
+        ['BUY', 'SELL'].includes(String(item.call).toUpperCase()) &&
+        Number(item.score) >= 78)
+      .sort((a, b) => Number(b.score) - Number(a.score))
+      .slice(0, 2)
+      .map(item => `${String(item.symbol).toUpperCase()} ${String(item.call).toUpperCase()}`);
+    const otherText = otherSetups.length ? ` Other 5-minute setups: ${otherSetups.join(', ')}.` : ' No other market currently meets the alert threshold.';
+    const summary = `Jarvis 15-minute market brief. Bitcoin 5-minute: ${describe(btc5)}. Bitcoin 15-minute: ${describe(btc15)}.${otherText} Paper signals only; no trades executed.`.slice(0, MAX_SPEECH_CHARS);
+    this.lastMarketSummaryRound = roundStart;
+    this.latestSignalContext = summary;
+    if (this.queue.length >= MAX_QUEUE) this.queue.shift();
+    this.queue.push(summary);
+    if (process.env.DISCORD_ALERT_CHANNEL_ID && this.client) {
+      void this.client.channels.fetch(process.env.DISCORD_ALERT_CHANNEL_ID)
+        .then(channel => channel?.send({ content: summary, allowedMentions: { parse: [] } }))
+        .catch(error => this.logError('market_summary_notification', error));
+    }
+    void this.playNext();
+    return true;
   }
 
   scheduleReconnect() {

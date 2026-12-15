@@ -365,8 +365,12 @@
                         const data = await response.json();
                         addChat('YOU', data.transcript);
                         addChat('JARVIS', data.reply);
-                        const audio = new Audio('data:' + data.audioType + ';base64,' + data.audio);
-                        await audio.play();
+                        if (window.JarvisAudio?.playBase64) {
+                            await window.JarvisAudio.playBase64(data.audio);
+                        } else {
+                            const audio = new Audio('data:' + data.audioType + ';base64,' + data.audio);
+                            await audio.play();
+                        }
                         setStatus('Voice reply played. Start the mic to speak again.');
                     } catch (error) {
                         addChat('SYSTEM', error.message);
@@ -463,5 +467,6 @@
         });
 
     </script>
+    <script src="/jarvis-enterprise-upgrade.js" defer></script>
 </body>
 </html>

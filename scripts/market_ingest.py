@@ -10,8 +10,8 @@ ASSETS = {
  "DOGE": ("dogecoin","doge"),
  "ADA": ("cardano","ada"),
  "AVAX": ("avalanche","avax"),
- "LINK": ("chainlink","link"),
- "DOT": ("polkadot","dot"),
+ "LINK": ("chainlink",),
+ "DOT": ("polkadot",),
  "MATIC": ("polygon","matic","pol"),
  "LTC": ("litecoin","ltc")
 }

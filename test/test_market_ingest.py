@@ -59,6 +59,16 @@ class IngestTests(unittest.TestCase):
   self.assertEqual(m.poly_interval_minutes({"resolution_seconds":0},10800),0)
   self.assertEqual(m.poly_interval_minutes({},300),5)
 
+ def test_recent_windows_have_no_boundary_gaps(self):
+  requested=[]
+  def fake(url):
+   requested.append(urllib.parse.parse_qs(urllib.parse.urlparse(url).query))
+   return {"data":[],"pagination":{"next_cursor":None}}
+  with patch.object(m,"POLY_CHUNK",10), patch.object(m,"get_json",side_effect=fake), patch.object(m.time,"sleep"):
+   m.poly_history("token-123",100,121,5)
+  self.assertEqual([(int(q["start"][0]),int(q["end"][0])) for q in requested],
+                   [(100,110),(110,120),(120,121)])
+
  def test_chunk_caps(self):
   self.assertEqual(m.POLY_CHUNK,14*86400); self.assertLessEqual(m.KALSHI_PERIODS,5000)
 

@@ -145,12 +145,20 @@ class DiscordVoiceService extends EventEmitter {
     this.processingTranscription = false;
     this.joinInFlight = null;
     this.latestSignalContext = null;
+    this.autoJoinEnabled = true;
+    this.reconnectTimer = null;
+    this.reconnectAttempts = 0;
     this.signalHandler = signal => this.publishSignal(signal);
     this.messageHandler = message => { void this.handleCommand(message); };
     this.speakingHandler = userId => this.handleSpeaking(userId);
     this.voiceStateHandler = (oldState, newState) => {
       if (this.listening && newState.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID) {
         this.withdrawConsent(oldState.id);
+      }
+      if (newState.id === this.client?.user?.id &&
+          newState.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID &&
+          this.started && this.autoJoinEnabled) {
+        this.scheduleReconnect();
       }
     };
   }
@@ -205,6 +213,7 @@ class DiscordVoiceService extends EventEmitter {
     ] });
     this.client.on('messageCreate', this.messageHandler);
     this.client.on('voiceStateUpdate', this.voiceStateHandler);
+    this.client.on('error', error => this.logError('discord_client', error));
     this.player = createAudioPlayer();
     this.player.on(AudioPlayerStatus.Idle, () => {
       this.busy = false;
@@ -237,7 +246,9 @@ class DiscordVoiceService extends EventEmitter {
       // Mention-based chat and text commands require Message Content Intent; verify it in the Developer Portal.
 
       this.started = true;
+      this.autoJoinEnabled = true;
       await this.joinChannel(DISCORD_GUILD_ID, DISCORD_VOICE_CHANNEL_ID);
+      this.reconnectAttempts = 0;
       this.emit('ready');
       return true;
     } catch (error) {
@@ -247,6 +258,7 @@ class DiscordVoiceService extends EventEmitter {
         configuredGuildId: DISCORD_GUILD_ID,
         configuredVoiceChannelId: DISCORD_VOICE_CHANNEL_ID,
       });
+      this.scheduleReconnect();
       throw error;
     }
   }
@@ -387,16 +399,26 @@ class DiscordVoiceService extends EventEmitter {
     if (current && current.state.status !== VoiceConnectionStatus.Destroyed &&
         current.joinConfig?.channelId === channel.id) {
       this.connection = current;
-      this.connection.subscribe(this.player);
-      current.on('error', error => this.logError('voice_connection', error, {
-        guildId: configuredGuildId, channelId: configuredChannelId,
-      }));
-      if (current.state.status !== VoiceConnectionStatus.Ready) {
-        await entersState(current, VoiceConnectionStatus.Ready, 30_000);
+      current.on('error', error => {
+        this.logError('voice_connection', error, { guildId: configuredGuildId, channelId: configuredChannelId });
+        if (current.state.status !== VoiceConnectionStatus.Ready) this.scheduleReconnect();
+      });
+      try {
+        if (current.state.status !== VoiceConnectionStatus.Ready) {
+          await entersState(current, VoiceConnectionStatus.Ready, 12_000);
+        }
+        current.subscribe(this.player);
+        this.reconnectAttempts = 0;
+        return channel;
+      } catch (error) {
+        this.logError('existing_voice_connection_not_ready', error, {
+          guildId: configuredGuildId, channelId: configuredChannelId,
+        });
+        current.destroy();
+        if (this.connection === current) this.connection = null;
       }
-      return channel;
     }
-    if (current) {
+    if (current && current.state.status !== VoiceConnectionStatus.Destroyed) {
       this.stopListening();
       current.destroy();
     }
@@ -408,9 +430,10 @@ class DiscordVoiceService extends EventEmitter {
       selfMute: false,
     });
     this.connection.subscribe(this.player);
-    this.connection.on('error', error => this.logError('voice_connection', error, {
-      guildId: configuredGuildId, channelId: configuredChannelId,
-    }));
+    this.connection.on('error', error => {
+      this.logError('voice_connection', error, { guildId: configuredGuildId, channelId: configuredChannelId });
+      if (this.connection?.state?.status !== VoiceConnectionStatus.Ready) this.scheduleReconnect();
+    });
     this.connection.on('stateChange', (oldState, newState) => {
       console.info('[discord-voice]', JSON.stringify({
         event: 'voice_connection_state_change',
@@ -434,6 +457,7 @@ class DiscordVoiceService extends EventEmitter {
         if (this.connection === connection) this.connection = null;
         this.stopListening();
         this.emit('disconnected');
+        this.scheduleReconnect();
       }
     });
 
@@ -447,7 +471,27 @@ class DiscordVoiceService extends EventEmitter {
       });
       throw error;
     }
+    this.reconnectAttempts = 0;
     return channel;
+  }
+
+  scheduleReconnect() {
+    if (!this.started || !this.autoJoinEnabled || this.reconnectTimer) return;
+    const delayMs = Math.min(60_000, 5_000 * (2 ** this.reconnectAttempts));
+    this.reconnectAttempts = Math.min(this.reconnectAttempts + 1, 4);
+    this.reconnectTimer = setTimeout(async () => {
+      this.reconnectTimer = null;
+      if (!this.started || !this.autoJoinEnabled) return;
+      try {
+        await this.joinChannel(process.env.DISCORD_GUILD_ID, process.env.DISCORD_VOICE_CHANNEL_ID);
+        this.reconnectAttempts = 0;
+        console.info('[discord-voice] Reconnected to the configured voice channel.');
+      } catch (error) {
+        this.logError('voice_reconnect', error);
+        this.scheduleReconnect();
+      }
+    }, delayMs);
+    this.reconnectTimer.unref?.();
   }
 
   async handleCommand(message) {
@@ -521,6 +565,7 @@ class DiscordVoiceService extends EventEmitter {
       }
 
       if (normalizedCommand === '!join') {
+        this.autoJoinEnabled = true;
         const channel = await this.joinChannel(
           process.env.DISCORD_GUILD_ID,
           process.env.DISCORD_VOICE_CHANNEL_ID
@@ -569,6 +614,7 @@ class DiscordVoiceService extends EventEmitter {
         await message.reply('I am not connected to a voice channel.');
         return;
       }
+      this.autoJoinEnabled = false;
       this.stopListening();
       connection.disconnect();
       this.connection = null;
@@ -906,6 +952,9 @@ class DiscordVoiceService extends EventEmitter {
   }
 
   async stop() {
+    this.autoJoinEnabled = false;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
     this.stopListening();
     this.queue.length = 0;
     this.player?.stop(true);

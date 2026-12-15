@@ -45,9 +45,9 @@ test('prioritizes BTC 5m/15m calls and accepts other supported assets', () => {
   const btc = toAnnouncement(signal({ timeframe: 5 }));
   const gold = toAnnouncement(signal({ asset: 'GOLD', timeframe: 15, direction: 'DOWN' }));
   assert.equal(btc.priority, 10);
-  assert.match(btc.message, /BTC, 5 minute, UP/);
+  assert.match(btc.message, /BTC 5-minute market scan: UP/);
   assert.equal(gold.priority, 0);
-  assert.match(gold.message, /GOLD, 15 minute, DOWN/);
+  assert.match(gold.message, /GOLD 15-minute market scan: DOWN/);
 });
 
 test('downsamples 48 kHz stereo PCM to 16 kHz mono without changing average amplitude', () => {

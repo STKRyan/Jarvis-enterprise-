@@ -87,40 +87,55 @@ def paginate(base,path,params,keys):
         cursor=(p.get("cursor") or p.get("next_cursor")) if isinstance(p,dict) else None
         if not cursor or not batch: break
 
+def kalshi_cutoff():
+    """Fetch Kalshi's moving archive boundary on every run; timestamps are RFC3339."""
+    payload=get_json(KALSHI+"/historical/cutoff")
+    value=payload.get("market_settled_ts") or payload.get("market_settled_at")
+    if not value: raise RuntimeError("Kalshi historical cutoff response has no market settlement cutoff")
+    return epoch(value,dt.datetime.now(dt.timezone.utc))
+
 def kalshi_markets(asset,start,end):
     found={}
-    for path in ("/markets","/historical/markets"):
+    # The historical markets endpoint is cursor-paginated and does not accept
+    # the live endpoint's min_close_ts/max_close_ts filters.
+    for path,params in (("/markets",{"limit":1000,"min_close_ts":start,"max_close_ts":end}),
+                        ("/historical/markets",{"limit":1000})):
         try:
-            for m in paginate(KALSHI,path,{"limit":200,"min_close_ts":start,"max_close_ts":end},("markets",)):
+            for m in paginate(KALSHI,path,params,("markets",)):
                 title=" ".join(str(m.get(k) or "") for k in ("title","subtitle","ticker","event_ticker","series_ticker"))
                 if asset_match(title)==asset and m.get("ticker"): found[str(m["ticker"])]=m
         except Exception as e: logging.warning("Kalshi discovery %s %s: %s",asset,path,e)
     return list(found.values())
 
-def kalshi_candles(m,start,end,interval):
+def kalshi_candles(m,start,end,interval,cutoff):
     ticker=str(m["ticker"]); series=m.get("series_ticker"); out=[]
+    settled=m.get("settlement_ts") or m.get("settled_time") or m.get("close_time")
+    try: archived=bool(settled) and epoch(settled,dt.datetime.now(dt.timezone.utc)) < cutoff
+    except (ValueError,TypeError): archived=False
     step=KALSHI_PERIODS*interval*60; cursor=start
     while cursor<end:
         stop=min(end,cursor+step)
         q=urllib.parse.urlencode({"start_ts":cursor,"end_ts":stop,"period_interval":interval})
-        if series:
-            url=KALSHI+"/series/"+urllib.parse.quote(str(series),safe="")+"/markets/"+urllib.parse.quote(ticker,safe="")+"/candlesticks?"+q
+        if archived:
+            url=KALSHI+"/historical/markets/"+urllib.parse.quote(ticker,safe="")+"/candlesticks?"+q
+            p=get_json(url)
         else:
-            url=KALSHI+"/markets/candlesticks?"+q+"&market_tickers="+urllib.parse.quote(ticker)
-        try: p=get_json(url)
-        except urllib.error.HTTPError as e:
-            if e.code!=404: raise
-            p=get_json(KALSHI+"/historical/markets/"+urllib.parse.quote(ticker,safe="")+"/candlesticks?"+q)
-        out.extend(items(p,"candlesticks"))
-        if isinstance(p,dict) and not out and isinstance(p.get("market_candlesticks"),list):
-            for group in p["market_candlesticks"]: out.extend(items(group,"candlesticks"))
-        cursor=stop+1; time.sleep(.08)
+            if not series: raise RuntimeError("Live Kalshi market missing series_ticker: "+ticker)
+            url=KALSHI+"/series/"+urllib.parse.quote(str(series),safe="")+"/markets/"+urllib.parse.quote(ticker,safe="")+"/candlesticks?"+q
+            try: p=get_json(url)
+            except urllib.error.HTTPError as e:
+                if e.code!=404: raise
+                p=get_json(KALSHI+"/historical/markets/"+urllib.parse.quote(ticker,safe="")+"/candlesticks?"+q)
+        batch=items(p,"candlesticks")
+        if isinstance(p,dict) and not batch and isinstance(p.get("market_candlesticks"),list):
+            for group in p["market_candlesticks"]: batch.extend(items(group,"candlesticks"))
+        out.extend(batch); cursor=stop+1; time.sleep(.08)
     return out
 
 def ingest_kalshi(store,asset,start,end,interval):
-    count=0
+    count=0; cutoff=kalshi_cutoff()
     for m in kalshi_markets(asset,start,end):
-        for c in kalshi_candles(m,start,end,interval):
+        for c in kalshi_candles(m,start,end,interval,cutoff):
             raw=next((c.get(k) for k in ("price","close","yes_price","close_price") if c.get(k) is not None),None)
             p=probability(raw)
             if p is None and raw is not None:
@@ -198,7 +213,9 @@ def main(argv=None):
                 started=dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
                 run_id=provider+":"+asset+":"+str(int(started.timestamp()))
                 try:
-                    if a.dry_run: count=len(kalshi_markets(asset,start,end)) if provider=="kalshi" else len(poly_markets(asset))
+                    if a.dry_run:
+                        if provider=="kalshi": kalshi_cutoff(); count=len(kalshi_markets(asset,start,end))
+                        else: count=len(poly_markets(asset))
                     elif provider=="kalshi": count=ingest_kalshi(store,asset,start,end,a.interval)
                     else: count=ingest_poly(store,asset,start,end,a.fidelity)
                     status="dry_run" if a.dry_run else "success"; error=None

@@ -81,6 +81,8 @@ class Store:
           market_title VARCHAR, observed_at TIMESTAMP, interval_minutes INTEGER,
           implied_probability DOUBLE, raw_price DOUBLE, metadata_json VARCHAR,
           PRIMARY KEY(provider,market_id,token_id,observed_at,interval_minutes))""")
+        self.db.execute("""CREATE INDEX IF NOT EXISTS market_probability_history_asset_provider_interval_idx
+          ON market_probability_history(asset,provider,interval_minutes,observed_at)""")
         self.db.execute("""CREATE TABLE IF NOT EXISTS market_ingest_runs(
           run_id VARCHAR PRIMARY KEY, provider VARCHAR, asset VARCHAR, started_at TIMESTAMP,
           finished_at TIMESTAMP, rows_written BIGINT, status VARCHAR, error VARCHAR)""")

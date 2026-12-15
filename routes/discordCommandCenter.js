@@ -78,6 +78,7 @@ router.post('/api/discord/voice/join', express.json({ limit: '4kb' }), requireVo
   if (!ID_PATTERN.test(guildId) || !ID_PATTERN.test(channelId)) return res.status(400).json({ error: 'Choose a valid Discord server and voice channel.' });
   try {
     const channel = await service.joinChannel(guildId, channelId);
+    service.autoJoinEnabled = true;
     res.json({ success: true, message: 'Jarvis joined ' + channel.name + '.', status: service.getVoiceStatus() });
   } catch (error) { res.status(400).json({ error: String(error.message || 'Could not join the selected channel.') }); }
 });

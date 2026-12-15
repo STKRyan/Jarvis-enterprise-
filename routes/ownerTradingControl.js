@@ -6,7 +6,6 @@ const { getPool, withTransaction } = require("../services/db");
 
 const router = express.Router();
 const COOKIE = auth.SESSION_COOKIE;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function tokenFrom(req) {
   const header = String(req.headers.cookie || "");
@@ -32,13 +31,17 @@ async function currentState(pool = getPool()) {
     FROM jarvis_global_trading_control WHERE singleton_id = 1
   `);
   if (!result.rowCount) throw new Error("Owner trading-control migration 007 has not been applied.");
-  const calls = await pool.query(`
-    SELECT COUNT(*)::int AS completed
-    FROM jarvis_paper_call_ledger
-    WHERE call_type = 'initial' AND outcome IN ('win', 'loss')
-      AND COALESCE(evidence->>'source', '') <> 'historical_replay'
-  `);
-  const completedPaperCalls = Number(calls.rows[0]?.completed || 0);
+  const ledger = await pool.query("SELECT to_regclass('public.jarvis_paper_call_ledger') AS table_name");
+  let completedPaperCalls = 0;
+  if (ledger.rows[0]?.table_name) {
+    const calls = await pool.query(`
+      SELECT COUNT(*)::int AS completed
+      FROM jarvis_paper_call_ledger
+      WHERE call_type = 'initial' AND outcome IN ('win', 'loss')
+        AND COALESCE(evidence->>'source', '') <> 'historical_replay'
+    `);
+    completedPaperCalls = Number(calls.rows[0]?.completed || 0);
+  }
   const row = result.rows[0];
   const thresholdMet = completedPaperCalls >= 100;
   const available = Boolean(row.master_enabled) && (Boolean(row.paper_threshold_bypass) || thresholdMet);

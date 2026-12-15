@@ -267,6 +267,10 @@ def poly_history(token,start,end,fidelity):
         window_start=window_end+1; time.sleep(.08)
     return out
 
+def poly_interval_minutes(point,requested_bucket):
+    resolution=point.get("resolution_seconds")
+    return int(resolution)//60 if resolution is not None else int(requested_bucket)//60
+
 def ingest_poly(store,asset,start,end,fidelity,recent_days=60):
     count=0; recent_start=max(start,end-int(recent_days)*86400)
     recent_bucket=POLY_BUCKET_SECONDS[int(fidelity)]
@@ -284,7 +288,7 @@ def ingest_poly(store,asset,start,end,fidelity,recent_days=60):
                     if p is None or ts is None: continue
                     stamp=dt.datetime.fromtimestamp(int(ts),dt.timezone.utc).replace(tzinfo=None)
                     resolution=point.get("resolution_seconds")
-                    interval_minutes=(int(resolution)//60 if resolution is not None else requested_bucket//60)
+                    interval_minutes=poly_interval_minutes(point,requested_bucket)
                     metadata={"market":m,"outcome":outcome,"outcome_index":outcome_index,
                               "resolution_seconds":resolution,"requested_bucket_seconds":requested_bucket}
                     count+=store.insert(("polymarket",asset,mid,token,title,stamp,interval_minutes,p,float(raw),json.dumps(metadata,default=str)))

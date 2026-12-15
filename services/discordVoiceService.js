@@ -44,6 +44,25 @@ const MAX_UTTERANCE_BYTES = 48_000 * 2 * 2 * 15;
 const MAX_TRANSCRIPTION_QUEUE = 4;
 const MAX_TRANSCRIPT_CHARS = 1800;
 
+function downsample48kStereoTo16kMono(pcm) {
+  if (!Buffer.isBuffer(pcm) || pcm.length % 4 !== 0) {
+    throw new TypeError('Discord input must be signed 16-bit little-endian stereo PCM.');
+  }
+  const frames = pcm.length / 4;
+  const output = Buffer.alloc(Math.floor(frames / 3) * 2);
+  let out = 0;
+  for (let frame = 0; frame + 2 < frames; frame += 3) {
+    let total = 0;
+    for (let offset = 0; offset < 3; offset += 1) {
+      const at = (frame + offset) * 4;
+      total += pcm.readInt16LE(at) + pcm.readInt16LE(at + 2);
+    }
+    output.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(total / 6))), out);
+    out += 2;
+  }
+  return output;
+}
+
 function pcmToWav(pcm, sampleRate = 48_000, channels = 2) {
   if (!Buffer.isBuffer(pcm) || pcm.length === 0 || pcm.length % (channels * 2) !== 0) {
     throw new TypeError('PCM audio must be non-empty signed 16-bit little-endian samples.');
@@ -938,18 +957,29 @@ class DiscordVoiceService extends EventEmitter {
     const controller = new AbortController();
     this.transcriptionTasks.set(userId, controller);
     try {
-      const { chat } = await getGeminiClients();
-      const transcription = await chat.models.generateContent({
-        model: process.env.JARVIS_GEMINI_AUDIO_MODEL || 'gemini-2.5-flash',
-        contents: [{
-          role: 'user',
-          parts: [
-            { text: 'Transcribe this voice recording accurately. Return only the words spoken. If there is no intelligible speech, return an empty response.' },
-            { inlineData: { mimeType: 'audio/wav', data: pcmToWav(pcm).toString('base64') } },
-          ],
-        }],
-      });
-      const transcript = String(transcription.text || '').trim().slice(0, MAX_TRANSCRIPT_CHARS);
+      let transcript = '';
+      try {
+        const mono16k = downsample48kStereoTo16kMono(pcm);
+        const remote = await requestJarvisApi('/api/jarvis/transcribe', {
+          mimeType: 'audio/wav',
+          audioBase64: pcmToWav(mono16k, 16_000, 1).toString('base64'),
+        });
+        transcript = String(remote.transcript || '').trim().slice(0, MAX_TRANSCRIPT_CHARS);
+      } catch (remoteError) {
+        if (!process.env.GEMINI_API_KEY?.trim()) throw remoteError;
+        const { chat } = await getGeminiClients();
+        const transcription = await chat.models.generateContent({
+          model: process.env.JARVIS_GEMINI_AUDIO_MODEL || 'gemini-2.5-flash',
+          contents: [{
+            role: 'user',
+            parts: [
+              { text: 'Transcribe this voice recording accurately. Return only the words spoken. If there is no intelligible speech, return an empty response.' },
+              { inlineData: { mimeType: 'audio/wav', data: pcmToWav(pcm).toString('base64') } },
+            ],
+          }],
+        });
+        transcript = String(transcription.text || '').trim().slice(0, MAX_TRANSCRIPT_CHARS);
+      }
       if (!transcript || !this.listening || session !== this.listenSession || !this.consentedUsers.has(userId)) return;
       await this.transcriptChannel.send({
         content: `**${displayName || userId}:** ${transcript}`,

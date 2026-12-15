@@ -5,6 +5,7 @@ const crypto = require("node:crypto");
 const { DiscordVoiceService } = require("./services/discordVoiceService");
 const voiceAudioRoute = require("./routes/voiceAudio");
 const assistantRoute = require("./routes/assistant");
+const emailAuthRoute = require("./routes/emailAuth");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -12,6 +13,8 @@ const PORT = process.env.PORT || 3000;
 // Serve website static files
 app.use(express.json({ limit: "32kb" }));
 app.use(express.static(path.join(__dirname, "public")));
+// Standalone local email authentication; external Discord OAuth remains untouched.
+app.use(emailAuthRoute);
 
 // The trading worker posts adjudicated signal events here. This web process only
 // relays confirmed signals to Discord; it does not calculate or execute trades.

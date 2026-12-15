@@ -27,15 +27,15 @@ async function requestPasswordReset({ email, ip, pool = getPool(), mailer = emai
       "INSERT INTO local_auth_password_reset_tokens (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, NOW() + INTERVAL '30 minutes')",
       [crypto.randomUUID(), user.id, hashToken(token)]
     );
-  });
+  }, pool);
   try {
     await mailer.sendPasswordResetEmail(user.email, token);
-  } catch (error) {
+  } catch (_) {
     await pool.query(
       "UPDATE local_auth_password_reset_tokens SET consumed_at = NOW() WHERE token_hash = $1 AND consumed_at IS NULL",
       [hashToken(token)]
     );
-    throw Object.assign(new Error("Email delivery failed."), { code: "EMAIL_DELIVERY_FAILED" });
+    // Do not disclose whether an account exists through a different HTTP response.
   }
   return { accepted: true };
 }
@@ -69,10 +69,15 @@ async function resetPassword({ token, newPassword, pool = getPool() }) {
       throw error;
     }
     const { token_id: tokenId, user_id: userId } = found.rows[0];
-    await client.query(
-      "UPDATE local_auth_users SET password_hash = $2, credential_version = credential_version + 1, updated_at = NOW() WHERE id = $1 AND account_status = 'active'",
+    const updated = await client.query(
+      "UPDATE local_auth_users SET password_hash = $2, credential_version = credential_version + 1, updated_at = NOW() WHERE id = $1 AND account_status = 'active' RETURNING id",
       [userId, nextHash]
     );
+    if (!updated.rowCount) {
+      const error = new Error("This reset link is invalid or expired.");
+      error.code = "INVALID_RESET_TOKEN";
+      throw error;
+    }
     await client.query(
       "UPDATE local_auth_password_reset_tokens SET consumed_at = NOW() WHERE user_id = $1 AND consumed_at IS NULL",
       [userId]
@@ -83,7 +88,7 @@ async function resetPassword({ token, newPassword, pool = getPool() }) {
     );
     await client.query("DELETE FROM local_auth_sessions WHERE user_id = $1", [userId]);
     return { reset: true, tokenId };
-  });
+  }, pool);
 }
 
 module.exports = { requestPasswordReset, validateResetToken, resetPassword };

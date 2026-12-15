@@ -125,16 +125,23 @@ def kalshi_cutoff():
     return epoch(value,dt.datetime.now(dt.timezone.utc))
 
 def kalshi_markets(asset,start,end):
-    found={}
+    found={}; historical_discovered=False
     # The historical markets endpoint is cursor-paginated and does not accept
-    # the live endpoint's min_close_ts/max_close_ts filters.
+    # the live endpoint's min_close_ts/max_close_ts filters. Historical
+    # discovery is required: do not silently report a live-only partial archive.
     for path,params in (("/markets",{"limit":1000,"min_close_ts":start,"max_close_ts":end}),
                         ("/historical/markets",{"limit":1000})):
         try:
             for m in paginate(KALSHI,path,params,("markets",)):
                 title=" ".join(str(m.get(k) or "") for k in ("title","subtitle","ticker","event_ticker","series_ticker"))
                 if asset_match(title)==asset and m.get("ticker"): found[str(m["ticker"])]=m
-        except Exception as e: logging.warning("Kalshi discovery %s %s: %s",asset,path,e)
+            if path=="/historical/markets": historical_discovered=True
+        except Exception as e:
+            if path=="/historical/markets":
+                raise RuntimeError("Kalshi historical market discovery failed; refusing an incomplete archive: "+str(e)) from e
+            logging.warning("Kalshi live-market discovery %s: %s",asset,e)
+    if not historical_discovered:
+        raise RuntimeError("Kalshi historical market discovery did not complete")
     return list(found.values())
 
 def kalshi_candles(m,start,end,interval,cutoff):
@@ -181,10 +188,10 @@ def ingest_kalshi(store,asset,start,end,interval):
 
 def poly_markets(asset):
     found={}
-    for closed in ("false","true"):
+    for closed,active in (("false","true"),("false","false"),("true","false")):
         offset=0
         for _ in range(1000):
-            q=urllib.parse.urlencode({"limit":200,"offset":offset,"closed":closed,"active":"false" if closed=="true" else "true"})
+            q=urllib.parse.urlencode({"limit":200,"offset":offset,"closed":closed,"active":active})
             batch=items(get_json(GAMMA+"/markets?"+q),"markets")
             if not batch: break
             for m in batch:
@@ -226,6 +233,7 @@ def poly_points(payload):
     return []
 
 POLY_BUCKET_SECONDS = {1:60, 5:300, 30:1800, 180:10800, 720:43200}
+POLY_FINE_RETENTION_DAYS = {1:7, 5:60, 30:90}
 
 def poly_next_cursor(payload):
     pagination=payload.get("pagination",{}) if isinstance(payload,dict) else {}
@@ -272,7 +280,13 @@ def poly_interval_minutes(point,requested_bucket):
     return int(resolution)//60 if resolution is not None else int(requested_bucket)//60
 
 def ingest_poly(store,asset,start,end,fidelity,recent_days=60):
-    count=0; recent_start=max(start,end-int(recent_days)*86400)
+    count=0; recent_days=int(recent_days)
+    retention=POLY_FINE_RETENTION_DAYS.get(int(fidelity))
+    if retention is not None and recent_days>retention:
+        logging.warning("Polymarket %sm history retention is at least %s days; capping recent window from %s days",
+                        fidelity,retention,recent_days)
+        recent_days=retention
+    recent_start=max(start,end-recent_days*86400)
     recent_bucket=POLY_BUCKET_SECONDS[int(fidelity)]
     for m in poly_markets(asset):
         mid=str(m.get("conditionId") or m.get("id")); title=str(m.get("question") or m.get("title") or "")

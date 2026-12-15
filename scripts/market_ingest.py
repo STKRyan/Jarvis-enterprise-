@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Idempotent public Kalshi/Polymarket history importer for SQLite or DuckDB."""
-import argparse, datetime as dt, json, logging, re, sqlite3, time, urllib.parse, urllib.request, urllib.error, sys
+import argparse, datetime as dt, json, logging, os, re, sqlite3, time, urllib.parse, urllib.request, urllib.error, sys
 
 ASSETS = {
  "BTC": ("bitcoin","btc"), "ETH": ("ethereum","ether","eth"), "SOL": ("solana","sol"),
@@ -58,9 +58,14 @@ class Store:
         self.backend=backend
         if backend=="sqlite":
             self.db=sqlite3.connect(path); self.db.execute("PRAGMA journal_mode=WAL")
-        else:
+        elif backend=="duckdb":
             try: import duckdb; self.db=duckdb.connect(path)
             except ImportError as e: raise SystemExit("Install DuckDB with: pip install duckdb") from e
+        elif backend=="postgres":
+            try: import psycopg
+            except ImportError as e: raise SystemExit("Install PostgreSQL support with: pip install psycopg[binary]") from e
+            self.db=psycopg.connect(path)
+        else: raise ValueError("unsupported storage backend: "+backend)
         self.db.execute("""CREATE TABLE IF NOT EXISTS market_probability_history(
           provider VARCHAR, asset VARCHAR, market_id VARCHAR, token_id VARCHAR DEFAULT '',
           market_title VARCHAR, observed_at TIMESTAMP, interval_minutes INTEGER,
@@ -70,6 +75,16 @@ class Store:
           run_id VARCHAR PRIMARY KEY, provider VARCHAR, asset VARCHAR, started_at TIMESTAMP,
           finished_at TIMESTAMP, rows_written BIGINT, status VARCHAR, error VARCHAR)""")
     def insert(self,row):
+        if self.backend=="postgres":
+            with self.db.cursor() as cur:
+                cur.execute("""INSERT INTO market_probability_history
+                  (provider,asset,market_id,token_id,market_title,observed_at,interval_minutes,
+                   implied_probability,raw_price,metadata_json)
+                  VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                  ON CONFLICT(provider,market_id,token_id,observed_at) DO NOTHING""",row)
+                inserted=cur.rowcount
+            self.db.commit()
+            return int(inserted)
         sql="INSERT OR IGNORE INTO market_probability_history VALUES(?,?,?,?,?,?,?,?,?,?)"
         before=self.db.total_changes if self.backend=="sqlite" else self.db.execute("SELECT COUNT(*) FROM market_probability_history").fetchone()[0]
         self.db.execute(sql,row); self.db.commit()
@@ -79,13 +94,18 @@ class Store:
 
 def paginate(base,path,params,keys):
     cursor=None
-    for _ in range(100):
+    seen=set()
+    for _ in range(10000):
         q=dict(params)
         if cursor: q["cursor"]=cursor
         p=get_json(base+path+"?"+urllib.parse.urlencode(q))
         batch=items(p,*keys); yield from batch
         cursor=(p.get("cursor") or p.get("next_cursor")) if isinstance(p,dict) else None
         if not cursor or not batch: break
+        if cursor in seen: raise RuntimeError("pagination cursor repeated; stopping to prevent duplicate-page loop")
+        seen.add(cursor)
+    else:
+        raise RuntimeError("pagination exceeded 10000 pages; refusing to report an incomplete backfill as complete")
 
 def kalshi_cutoff():
     """Fetch Kalshi's moving archive boundary on every run; timestamps are RFC3339."""
@@ -153,7 +173,7 @@ def poly_markets(asset):
     found={}
     for closed in ("false","true"):
         offset=0
-        for _ in range(50):
+        for _ in range(1000):
             q=urllib.parse.urlencode({"limit":200,"offset":offset,"closed":closed,"active":"false" if closed=="true" else "true"})
             batch=items(get_json(GAMMA+"/markets?"+q),"markets")
             if not batch: break
@@ -195,8 +215,8 @@ def ingest_poly(store,asset,start,end,fidelity):
 
 def main(argv=None):
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--db",default="jarvis_market_history.sqlite")
-    ap.add_argument("--backend",choices=("sqlite","duckdb"),default="sqlite")
+    ap.add_argument("--db",default=None,help="SQLite/DuckDB file or PostgreSQL connection URL; PostgreSQL defaults to DATABASE_URL")
+    ap.add_argument("--backend",choices=("sqlite","duckdb","postgres"),default="sqlite")
     ap.add_argument("--assets",nargs="+",choices=tuple(ASSETS),default=list(ASSETS))
     ap.add_argument("--providers",nargs="+",choices=("kalshi","polymarket"),default=["kalshi","polymarket"])
     ap.add_argument("--start"); ap.add_argument("--end")
@@ -206,7 +226,10 @@ def main(argv=None):
     a=ap.parse_args(argv); logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO)
     end=epoch(a.end,dt.datetime.now(dt.timezone.utc)); start=epoch(a.start,dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=30))
     if start>=end or a.fidelity<1: ap.error("start must precede end and fidelity must be positive")
-    store=Store(a.db,a.backend); failures=0
+    db_path=a.db or (os.environ.get("DATABASE_URL") if a.backend=="postgres" else None) or "jarvis_market_history.sqlite"
+    if a.backend=="postgres" and not db_path:
+        ap.error("--backend postgres requires --db or DATABASE_URL")
+    store=Store(db_path,a.backend); failures=0
     try:
         for provider in a.providers:
             for asset in a.assets:
@@ -223,8 +246,11 @@ def main(argv=None):
                 except Exception as e:
                     failures+=1; count=0; status="failed"; error=str(e)[:1000]
                     logging.exception("%s %s failed",provider,asset)
-                store.db.execute("INSERT INTO market_ingest_runs VALUES(?,?,?,?,?,?,?,?)",
-                  (run_id,provider,asset,started,dt.datetime.now(dt.timezone.utc).replace(tzinfo=None),count,status,error))
+                run_row=(run_id,provider,asset,started,dt.datetime.now(dt.timezone.utc).replace(tzinfo=None),count,status,error)
+                if a.backend=="postgres":
+                    store.db.execute("INSERT INTO market_ingest_runs VALUES(%s,%s,%s,%s,%s,%s,%s,%s)",run_row)
+                else:
+                    store.db.execute("INSERT INTO market_ingest_runs VALUES(?,?,?,?,?,?,?,?)",run_row)
                 store.db.commit()
     finally: store.close()
     return 1 if failures else 0

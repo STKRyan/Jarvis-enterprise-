@@ -1,0 +1,2 @@
+# Optional PostgreSQL destination for scripts/market_ingest.py
+psycopg[binary]>=3.2,<4

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Idempotent public Kalshi/Polymarket history importer for SQLite or DuckDB."""
-import argparse, datetime as dt, json, logging, os, re, sqlite3, time, urllib.parse, urllib.request, urllib.error, sys
+import argparse, datetime as dt, email.utils, json, logging, os, re, sqlite3, time, urllib.parse, urllib.request, urllib.error, sys
 
 ASSETS = {
  "BTC": ("bitcoin","btc"), "ETH": ("ethereum","ether","eth"), "SOL": ("solana","sol"),
@@ -10,9 +10,9 @@ ASSETS = {
 }
 KALSHI="https://external-api.kalshi.com/trade-api/v2"
 GAMMA="https://gamma-api.polymarket.com"
-CLOB="https://clob.polymarket.com"
+POLY_DATA="https://data-api.polymarket.com"
 UA="Jarvis-Enterprise-MarketHistory/1.0"
-POLY_CHUNK=15*86400
+POLY_CHUNK=14*86400
 KALSHI_PERIODS=4500
 
 def get_json(url):
@@ -22,7 +22,17 @@ def get_json(url):
             with urllib.request.urlopen(req,timeout=25) as r: return json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
             if e.code not in (408,429,500,502,503,504) or attempt==3: raise
-            time.sleep(1.5**attempt)
+            retry_after=e.headers.get("Retry-After") if e.headers else None
+            delay=None
+            if retry_after:
+                try: delay=float(retry_after)
+                except ValueError:
+                    try:
+                        retry_at=email.utils.parsedate_to_datetime(retry_after)
+                        if retry_at.tzinfo is None: retry_at=retry_at.replace(tzinfo=dt.timezone.utc)
+                        delay=(retry_at-dt.datetime.now(dt.timezone.utc)).total_seconds()
+                    except (TypeError,ValueError,OverflowError): delay=None
+            time.sleep(max(0,min(60,delay if delay is not None else 1.5**attempt)))
         except (urllib.error.URLError,TimeoutError,json.JSONDecodeError):
             if attempt==3: raise
             time.sleep(1.5**attempt)
@@ -36,10 +46,12 @@ def items(payload,*keys):
     return []
 
 def asset_match(text):
-    text=text.lower()
+    text=str(text or "").lower()
+    matches=[]
     for asset,aliases in ASSETS.items():
-        if any(re.search(r"(?<![a-z0-9])"+re.escape(a)+r"(?![a-z0-9])",text) for a in aliases): return asset
-    return None
+        if any(re.search(r"(?<![a-z0-9])"+re.escape(a)+r"(?![a-z0-9])",text) for a in aliases):
+            matches.append(asset)
+    return matches[0] if len(matches)==1 else None
 
 def probability(value):
     try: n=float(value)
@@ -70,7 +82,9 @@ class Store:
           provider VARCHAR, asset VARCHAR, market_id VARCHAR, token_id VARCHAR DEFAULT '',
           market_title VARCHAR, observed_at TIMESTAMP, interval_minutes INTEGER,
           implied_probability DOUBLE, raw_price DOUBLE, metadata_json VARCHAR,
-          PRIMARY KEY(provider,market_id,token_id,observed_at))""")
+          PRIMARY KEY(provider,market_id,token_id,observed_at,interval_minutes))""")
+        self.db.execute("""CREATE INDEX IF NOT EXISTS market_probability_history_asset_provider_interval_idx
+          ON market_probability_history(asset,provider,interval_minutes,observed_at)""")
         self.db.execute("""CREATE TABLE IF NOT EXISTS market_ingest_runs(
           run_id VARCHAR PRIMARY KEY, provider VARCHAR, asset VARCHAR, started_at TIMESTAMP,
           finished_at TIMESTAMP, rows_written BIGINT, status VARCHAR, error VARCHAR)""")
@@ -81,7 +95,7 @@ class Store:
                   (provider,asset,market_id,token_id,market_title,observed_at,interval_minutes,
                    implied_probability,raw_price,metadata_json)
                   VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                  ON CONFLICT(provider,market_id,token_id,observed_at) DO NOTHING""",row)
+                  ON CONFLICT(provider,market_id,token_id,observed_at,interval_minutes) DO NOTHING""",row)
                 inserted=cur.rowcount
             self.db.commit()
             return int(inserted)
@@ -115,16 +129,23 @@ def kalshi_cutoff():
     return epoch(value,dt.datetime.now(dt.timezone.utc))
 
 def kalshi_markets(asset,start,end):
-    found={}
+    found={}; historical_discovered=False
     # The historical markets endpoint is cursor-paginated and does not accept
-    # the live endpoint's min_close_ts/max_close_ts filters.
+    # the live endpoint's min_close_ts/max_close_ts filters. Historical
+    # discovery is required: do not silently report a live-only partial archive.
     for path,params in (("/markets",{"limit":1000,"min_close_ts":start,"max_close_ts":end}),
                         ("/historical/markets",{"limit":1000})):
         try:
             for m in paginate(KALSHI,path,params,("markets",)):
                 title=" ".join(str(m.get(k) or "") for k in ("title","subtitle","ticker","event_ticker","series_ticker"))
                 if asset_match(title)==asset and m.get("ticker"): found[str(m["ticker"])]=m
-        except Exception as e: logging.warning("Kalshi discovery %s %s: %s",asset,path,e)
+            if path=="/historical/markets": historical_discovered=True
+        except Exception as e:
+            if path=="/historical/markets":
+                raise RuntimeError("Kalshi historical market discovery failed; refusing an incomplete archive: "+str(e)) from e
+            logging.warning("Kalshi live-market discovery %s: %s",asset,e)
+    if not historical_discovered:
+        raise RuntimeError("Kalshi historical market discovery did not complete")
     return list(found.values())
 
 def kalshi_candles(m,start,end,interval,cutoff):
@@ -171,10 +192,10 @@ def ingest_kalshi(store,asset,start,end,interval):
 
 def poly_markets(asset):
     found={}
-    for closed in ("false","true"):
+    for closed,active in (("false","true"),("false","false"),("true","false")):
         offset=0
         for _ in range(1000):
-            q=urllib.parse.urlencode({"limit":200,"offset":offset,"closed":closed,"active":"false" if closed=="true" else "true"})
+            q=urllib.parse.urlencode({"limit":200,"offset":offset,"closed":closed,"active":active})
             batch=items(get_json(GAMMA+"/markets?"+q),"markets")
             if not batch: break
             for m in batch:
@@ -185,32 +206,112 @@ def poly_markets(asset):
             offset+=len(batch); time.sleep(.08)
     return list(found.values())
 
-def tokens(m):
+def token_outcomes(m):
+    """Pair each CLOB token with its Gamma outcome label by array position."""
     raw=m.get("clobTokenIds") or m.get("clob_token_ids") or []
+    outcomes=m.get("outcomes") or []
     if isinstance(raw,str):
         try: raw=json.loads(raw)
         except json.JSONDecodeError: raw=[raw]
-    return [str(x) for x in raw if x]
+    if isinstance(outcomes,str):
+        try: outcomes=json.loads(outcomes)
+        except json.JSONDecodeError: outcomes=[]
+    if not isinstance(outcomes,list): outcomes=[]
+    return [(str(token),str(outcomes[i]) if i<len(outcomes) else "outcome_"+str(i),i)
+            for i,token in enumerate(raw) if token]
+
+def tokens(m):
+    return [token for token,_,_ in token_outcomes(m)]
+
+def poly_points(payload):
+    """Normalize Data API v2 envelopes without assuming the legacy CLOB shape."""
+    if isinstance(payload,list): return payload
+    if not isinstance(payload,dict): return []
+    data=payload.get("data",payload)
+    if isinstance(data,list): return data
+    if isinstance(data,dict):
+        for key in ("history","points","prices","results"):
+            if isinstance(data.get(key),list): return data[key]
+    for key in ("history","points","prices","results"):
+        if isinstance(payload.get(key),list): return payload[key]
+    return []
+
+POLY_BUCKET_SECONDS = {1:60, 5:300, 30:1800, 180:10800, 720:43200}
+POLY_FINE_RETENTION_DAYS = {1:7, 5:60, 30:90}
+
+def poly_next_cursor(payload):
+    pagination=payload.get("pagination",{}) if isinstance(payload,dict) else {}
+    return (pagination.get("next_cursor") if isinstance(pagination,dict) else None) or (payload.get("next_cursor") if isinstance(payload,dict) else None)
+
+def poly_lifetime_history(token,bucket_seconds=10800):
+    """Fetch the full token lifetime using the API's unbounded interval preset."""
+    out=[]; cursor=None; seen=set()
+    for _ in range(10000):
+        params={"token_id":token,"interval":"max","bucket_seconds":bucket_seconds,"limit":10000}
+        if cursor: params["cursor"]=cursor
+        payload=get_json(POLY_DATA+"/v2/prices-history?"+urllib.parse.urlencode(params))
+        out.extend(poly_points(payload))
+        next_cursor=poly_next_cursor(payload)
+        if not next_cursor: return out
+        if next_cursor in seen: raise RuntimeError("Polymarket lifetime cursor repeated; stopping to prevent duplicate-page loop")
+        seen.add(next_cursor); cursor=next_cursor; time.sleep(.08)
+    raise RuntimeError("Polymarket lifetime history exceeded 10000 pages; refusing to report an incomplete backfill as complete")
 
 def poly_history(token,start,end,fidelity):
-    out=[]; cursor=start
-    while cursor<end:
-        stop=min(end,cursor+POLY_CHUNK)
-        q=urllib.parse.urlencode({"market":token,"startTs":cursor,"endTs":stop,"fidelity":fidelity})
-        out.extend(items(get_json(CLOB+"/prices-history?"+q),"history"))
-        cursor=stop+1; time.sleep(.08)
+    """Fetch recent fine-grain history; explicit API windows are capped at 15 days."""
+    out=[]; window_start=start
+    bucket_seconds=POLY_BUCKET_SECONDS[int(fidelity)]
+    while window_start<end:
+        window_end=min(end,window_start+POLY_CHUNK)
+        cursor=None; seen=set()
+        for _ in range(10000):
+            params={"token_id":token,"start":window_start,"end":window_end,
+                    "bucket_seconds":bucket_seconds,"limit":10000}
+            if cursor: params["cursor"]=cursor
+            payload=get_json(POLY_DATA+"/v2/prices-history?"+urllib.parse.urlencode(params))
+            out.extend(poly_points(payload))
+            next_cursor=poly_next_cursor(payload)
+            if not next_cursor: break
+            if next_cursor in seen: raise RuntimeError("Polymarket pagination cursor repeated; stopping to prevent duplicate-page loop")
+            seen.add(next_cursor); cursor=next_cursor; time.sleep(.08)
+        else:
+            raise RuntimeError("Polymarket recent history exceeded 10000 pages")
+        window_start=window_end; time.sleep(.08)
     return out
 
-def ingest_poly(store,asset,start,end,fidelity):
-    count=0
+def poly_interval_minutes(point,requested_bucket):
+    resolution=point.get("resolution_seconds")
+    return int(resolution)//60 if resolution is not None else int(requested_bucket)//60
+
+def ingest_poly(store,asset,start,end,fidelity,recent_days=60):
+    count=0; recent_days=int(recent_days)
+    retention=POLY_FINE_RETENTION_DAYS.get(int(fidelity))
+    if retention is not None and recent_days>retention:
+        logging.warning("Polymarket %sm history retention is at least %s days; capping recent window from %s days",
+                        fidelity,retention,recent_days)
+        recent_days=retention
+    recent_start=max(start,end-recent_days*86400)
+    recent_bucket=POLY_BUCKET_SECONDS[int(fidelity)]
     for m in poly_markets(asset):
         mid=str(m.get("conditionId") or m.get("id")); title=str(m.get("question") or m.get("title") or "")
-        for token in tokens(m):
-            for point in poly_history(token,start,end,fidelity):
-                p=probability(point.get("p")); ts=point.get("t")
-                if p is None or ts is None: continue
-                stamp=dt.datetime.fromtimestamp(int(ts),dt.timezone.utc).replace(tzinfo=None)
-                count+=store.insert(("polymarket",asset,mid,token,title,stamp,fidelity,p,float(point["p"]),json.dumps({"market":m},default=str)))
+        for token,outcome,outcome_index in token_outcomes(m):
+            # Permanent 3-hour history covers each outcome token's entire market life.
+            batches=[(poly_lifetime_history(token,10800),10800)]
+            # Fine-grain recent data adds value only below the permanent 3-hour tier.
+            if recent_bucket < 10800:
+                batches.append((poly_history(token,recent_start,end,fidelity),recent_bucket))
+            for points,requested_bucket in batches:
+                for point in points:
+                    raw=point.get("price",point.get("p"))
+                    ts=point.get("timestamp",point.get("t",point.get("ts")))
+                    p=probability(raw)
+                    if p is None or ts is None: continue
+                    stamp=dt.datetime.fromtimestamp(int(ts),dt.timezone.utc).replace(tzinfo=None)
+                    resolution=point.get("resolution_seconds")
+                    interval_minutes=poly_interval_minutes(point,requested_bucket)
+                    metadata={"market":m,"outcome":outcome,"outcome_index":outcome_index,
+                              "resolution_seconds":resolution,"requested_bucket_seconds":requested_bucket}
+                    count+=store.insert(("polymarket",asset,mid,token,title,stamp,interval_minutes,p,float(raw),json.dumps(metadata,default=str)))
     return count
 
 def main(argv=None):
@@ -221,11 +322,12 @@ def main(argv=None):
     ap.add_argument("--providers",nargs="+",choices=("kalshi","polymarket"),default=["kalshi","polymarket"])
     ap.add_argument("--start"); ap.add_argument("--end")
     ap.add_argument("--interval",type=int,choices=(1,60,1440),default=60)
-    ap.add_argument("--fidelity",type=int,default=60)
+    ap.add_argument("--fidelity",type=int,choices=(1,5,30,180,720),default=5,help="Recent Polymarket bucket in minutes: 1, 5, 30, 180 or 720; whole-life archive is also fetched at 3h")
+    ap.add_argument("--recent-days",type=int,default=60,help="Recent fine-grain Polymarket lookback (default 60; 1m data is only retained for at least 7 days)")
     ap.add_argument("--dry-run",action="store_true"); ap.add_argument("--verbose",action="store_true")
     a=ap.parse_args(argv); logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO)
-    end=epoch(a.end,dt.datetime.now(dt.timezone.utc)); start=epoch(a.start,dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=30))
-    if start>=end or a.fidelity<1: ap.error("start must precede end and fidelity must be positive")
+    end=epoch(a.end,dt.datetime.now(dt.timezone.utc)); start=epoch(a.start,dt.datetime(2020,1,1,tzinfo=dt.timezone.utc))
+    if start>=end or a.recent_days<1: ap.error("start must precede end and recent-days must be positive")
     db_path=a.db or (os.environ.get("DATABASE_URL") if a.backend=="postgres" else None) or "jarvis_market_history.sqlite"
     if a.backend=="postgres" and not db_path:
         ap.error("--backend postgres requires --db or DATABASE_URL")
@@ -240,7 +342,7 @@ def main(argv=None):
                         if provider=="kalshi": kalshi_cutoff(); count=len(kalshi_markets(asset,start,end))
                         else: count=len(poly_markets(asset))
                     elif provider=="kalshi": count=ingest_kalshi(store,asset,start,end,a.interval)
-                    else: count=ingest_poly(store,asset,start,end,a.fidelity)
+                    else: count=ingest_poly(store,asset,start,end,a.fidelity,a.recent_days)
                     status="dry_run" if a.dry_run else "success"; error=None
                     logging.info("%s %s: %s markets/rows=%d",provider,asset,status,count)
                 except Exception as e:

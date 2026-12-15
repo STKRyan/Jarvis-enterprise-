@@ -9,6 +9,7 @@ class IngestTests(unittest.TestCase):
   self.assertEqual(m.asset_match("Bitcoin market"),"BTC")
   self.assertEqual(m.asset_match("ETH price"),"ETH")
   self.assertIsNone(m.asset_match("whether price rises"))
+  self.assertIsNone(m.asset_match("Bitcoin versus Ethereum market"))
  def test_probability_range(self):
   self.assertEqual(m.probability("0.72"),0.72)
   self.assertIsNone(m.probability(72))

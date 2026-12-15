@@ -398,7 +398,6 @@ class DiscordVoiceService extends EventEmitter {
       current.subscribe(this.player);
       this.activeGuildId = guildId;
       this.activeChannelId = channelId;
-      this.autoJoinEnabled = false;
       return channel;
     }
 
@@ -434,7 +433,6 @@ class DiscordVoiceService extends EventEmitter {
     await entersState(activeConnection, VoiceConnectionStatus.Ready, 30_000);
     this.activeGuildId = guildId;
     this.activeChannelId = channelId;
-    this.autoJoinEnabled = false;
     this.reconnectAttempts = 0;
     void this.playNext();
     return channel;
@@ -585,7 +583,7 @@ class DiscordVoiceService extends EventEmitter {
       this.reconnectTimer = null;
       if (!this.started || !this.autoJoinEnabled) return;
       try {
-        await this.joinChannel(process.env.DISCORD_GUILD_ID, process.env.DISCORD_VOICE_CHANNEL_ID);
+        await this.joinChannel(this.activeGuildId || process.env.DISCORD_GUILD_ID, this.activeChannelId || process.env.DISCORD_VOICE_CHANNEL_ID);
         this.waitingForExistingSession = false;
         this.reconnectAttempts = 0;
         this.startMarketSignalPolling();
@@ -742,6 +740,8 @@ class DiscordVoiceService extends EventEmitter {
       this.stopListening();
       connection.disconnect();
       this.connection = null;
+      this.activeGuildId = null;
+      this.activeChannelId = null;
       this.queue.length = 0;
       this.player?.stop(true);
       await message.reply('Disconnected from the voice channel.');

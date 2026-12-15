@@ -430,6 +430,21 @@ class DiscordVoiceService extends EventEmitter {
         timestamp: new Date().toISOString(),
       }));
     });
+    activeConnection.on(VoiceConnectionStatus.Disconnected, async () => {
+      try {
+        await Promise.any([
+          entersState(activeConnection, VoiceConnectionStatus.Signalling, 5_000),
+          entersState(activeConnection, VoiceConnectionStatus.Connecting, 5_000),
+        ]);
+      } catch (error) {
+        this.logError('voice_disconnected', error, { guildId, channelId });
+        try { activeConnection.destroy(); } catch (_) { /* already destroyed */ }
+        if (this.connection === activeConnection) this.connection = null;
+        this.stopListening();
+        this.emit('disconnected');
+        this.scheduleReconnect();
+      }
+    });
     await entersState(activeConnection, VoiceConnectionStatus.Ready, 30_000);
     this.activeGuildId = guildId;
     this.activeChannelId = channelId;

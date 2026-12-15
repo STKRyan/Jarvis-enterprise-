@@ -2,7 +2,6 @@
 
 const express = require('express');
 const auth = require('../services/auth/emailAuthService');
-const { ChannelType } = require('discord.js');
 
 const router = express.Router();
 const SESSION_COOKIE = auth.SESSION_COOKIE;
@@ -88,6 +87,29 @@ router.post('/api/discord/voice/join', express.json({ limit: '4kb' }), requireVo
   } catch (error) {
     res.status(400).json({ error: String(error.message || 'Could not join the selected channel.') });
   }
+});
+
+router.post('/api/discord/voice/listen', express.json({ limit: '2kb' }), requireVoiceOwner, async (req, res) => {
+  const service = serviceFor(req, res);
+  if (!service) return;
+  const guildId = String(req.body?.guildId || '');
+  const textChannelId = String(req.body?.textChannelId || '');
+  if (!ID_PATTERN.test(guildId) || !ID_PATTERN.test(textChannelId)) {
+    return res.status(400).json({ error: 'Choose the active server and a text channel for transcript replies.' });
+  }
+  try {
+    await service.startListeningFromWebsite(guildId, textChannelId);
+    res.json({ success: true, message: 'Voice conversation listening is active. Speakers must opt in with !voice-consent.', status: service.getVoiceStatus() });
+  } catch (error) {
+    res.status(400).json({ error: String(error.message || 'Could not start voice listening.') });
+  }
+});
+
+router.post('/api/discord/voice/stop-listening', express.json({ limit: '1kb' }), requireVoiceOwner, (req, res) => {
+  const service = serviceFor(req, res);
+  if (!service) return;
+  service.stopListening();
+  res.json({ success: true, message: 'Voice listening stopped and all speaker consent cleared.', status: service.getVoiceStatus() });
 });
 
 router.post('/api/discord/voice/leave', express.json({ limit: '1kb' }), requireVoiceOwner, (req, res) => {

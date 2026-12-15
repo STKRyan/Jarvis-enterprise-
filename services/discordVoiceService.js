@@ -523,7 +523,7 @@ class DiscordVoiceService extends EventEmitter {
   async pollMarketSignals() {
     if (this.marketPollBusy || !this.started) return;
     this.marketPollBusy = true;
-    const baseUrl = (process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com').replace(/\\/$/, '');
+    const baseUrl = (process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com').replace(/\\/+$/, '');
     try {
       for (const interval of ['5m', '15m']) {
         const response = await fetch(`${baseUrl}/api/market/scan?interval=${interval}`, {
@@ -558,6 +558,8 @@ class DiscordVoiceService extends EventEmitter {
       try {
         await this.joinChannel(process.env.DISCORD_GUILD_ID, process.env.DISCORD_VOICE_CHANNEL_ID);
         this.reconnectAttempts = 0;
+        this.startMarketSignalPolling();
+        void this.playNext();
         console.info('[discord-voice] Reconnected to the configured voice channel.');
       } catch (error) {
         this.logError('voice_reconnect', error);

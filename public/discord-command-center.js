@@ -6,6 +6,7 @@
   const status = byId('dccStatus');
   const guildSelect = byId('dccGuild');
   const channelSelect = byId('dccChannel');
+  const transcriptSelect = byId('dccTranscriptChannel');
 
   function showStatus(message) { status.textContent = message; }
   async function request(url, options = {}) {
@@ -34,6 +35,7 @@
   async function loadGuilds() {
     guildSelect.innerHTML = '<option value="">Loading servers…</option>';
     channelSelect.innerHTML = '<option value="">Select a server first</option>';
+    transcriptSelect.innerHTML = '<option value="">Select a server first</option>';
     try {
       const data = await request('/api/discord/voice/guilds');
       guildSelect.innerHTML = '<option value="">Choose a Discord server</option>';
@@ -55,10 +57,12 @@
   guildSelect.addEventListener('change', async () => {
     const guildId = guildSelect.value;
     channelSelect.innerHTML = '<option value="">Loading channels…</option>';
-    if (!guildId) { channelSelect.innerHTML = '<option value="">Select a server first</option>'; return; }
+    transcriptSelect.innerHTML = '<option value="">Loading text channels…</option>';
+    if (!guildId) { channelSelect.innerHTML = '<option value="">Select a server first</option>'; transcriptSelect.innerHTML = '<option value="">Select a server first</option>'; return; }
     try {
       const data = await request('/api/discord/voice/guilds/' + encodeURIComponent(guildId) + '/channels');
-      channelSelect.innerHTML = '<option value="">Choose a destination</option>';
+      channelSelect.innerHTML = '<option value="">Choose a voice destination</option>';
+      transcriptSelect.innerHTML = '<option value="">Choose a transcript channel</option>'; 
       for (const channel of data.channels || []) {
         const option = document.createElement('option');
         option.value = channel.id;
@@ -66,10 +70,17 @@
         option.textContent = (channel.type === 'voice' ? '🔊 ' : '# ') + channel.name + (channel.type === 'text' ? ' (text only)' : '');
         if (channel.type !== 'voice') option.disabled = true;
         channelSelect.appendChild(option);
+        if (channel.type === 'text') {
+          const textOption = document.createElement('option');
+          textOption.value = channel.id;
+          textOption.textContent = '# ' + channel.name;
+          transcriptSelect.appendChild(textOption);
+        }
       }
       if (!data.channels?.some(channel => channel.type === 'voice')) showStatus('No accessible voice channels were found in this server.');
     } catch (error) {
       channelSelect.innerHTML = '<option value="">Could not load channels</option>';
+      transcriptSelect.innerHTML = '<option value="">Could not load text channels</option>'; 
       showStatus(error.message);
     }
   });
@@ -103,6 +114,26 @@
       showStatus(data.message + '\n' + JSON.stringify(data.status, null, 2));
     } catch (error) { showStatus(error.message); }
     finally { byId('dccJoin').disabled = false; }
+  });
+
+  byId('dccListen').addEventListener('click', async () => {
+    if (!guildSelect.value || !transcriptSelect.value) {
+      showStatus('Choose the server and a text channel for transcript replies.');
+      return;
+    }
+    try {
+      const data = await request('/api/discord/voice/listen', {
+        method: 'POST', body: JSON.stringify({ guildId: guildSelect.value, textChannelId: transcriptSelect.value })
+      });
+      showStatus(data.message + '\nEvery participant must opt in with !voice-consent in Discord before Jarvis processes speech.');
+    } catch (error) { showStatus(error.message); }
+  });
+
+  byId('dccStopListen').addEventListener('click', async () => {
+    try {
+      const data = await request('/api/discord/voice/stop-listening', { method: 'POST', body: '{}' });
+      showStatus(data.message);
+    } catch (error) { showStatus(error.message); }
   });
 
   byId('dccLeave').addEventListener('click', async () => {

@@ -339,6 +339,7 @@
         };
 
         id('micBtn').onclick = async () => {
+            void window.JarvisAudio?.unlock?.().catch(() => {});
             if (recorder && recorder.state === 'recording') {
                 recorder.stop();
                 id('micBtn').disabled = true;

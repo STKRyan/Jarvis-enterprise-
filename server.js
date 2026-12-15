@@ -67,6 +67,20 @@ app.get("/health", (req, res) => {
   });
 });
 
+// discord.js voice 0.19.x can surface UDP IP-discovery socket closure as an
+// unhandled rejection during a transient voice reconnect. Recover only this known
+// voice-network error; unexpected unhandled rejections still fail fast.
+process.on('unhandledRejection', reason => {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  if (message.includes('Cannot perform IP discovery - socket closed')) {
+    console.error('[discord-voice] transient UDP discovery rejection; scheduling reconnect:', message);
+    discordVoice.scheduleReconnect();
+    return;
+  }
+  console.error('[process] Unhandled promise rejection:', reason);
+  setImmediate(() => { throw reason; });
+});
+
 // Start server and gracefully release the Discord Gateway/voice connection on deploys.
 const httpServer = app.listen(PORT, "0.0.0.0", () => {
   console.log(`JARVIS Enterprises running on port ${PORT}`);

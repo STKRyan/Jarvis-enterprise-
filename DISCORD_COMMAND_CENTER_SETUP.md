@@ -4,11 +4,13 @@ The website adds an owner-only Discord Command Center tab. It lists servers wher
 
 ## Owner access
 
-Set `JARVIS_VOICE_CONTROL_OWNER_EMAILS` on the Node web/voice service to a comma-separated list of verified **Jarvis local email-auth account** addresses authorized to operate the bot. Example:
+Set `JARVIS_VOICE_CONTROL_OWNER_EMAILS` on the Node web/voice service to a comma-separated list of verified **Jarvis local email-auth account** addresses authorized to operate the bot. The confirmed Jarvis local sign-in email for this setup is:
 
 ```env
-JARVIS_VOICE_CONTROL_OWNER_EMAILS=owner@example.com
+JARVIS_VOICE_CONTROL_OWNER_EMAILS=Stkryanyt@gmail.com
 ```
+
+This must match the email on the existing Jarvis local-auth account; it is not the Render account email.
 
 Do not assume a Render login email is the Jarvis account email. Do not add an address until the account owner has confirmed it. An empty allowlist denies website control to everyone.
 

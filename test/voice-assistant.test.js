@@ -53,7 +53,7 @@ test("prioritizes BTC announcements while allowing other assets on 5m and 15m", 
   const gold = toAnnouncement(signal({ asset: "GOLD", timeframe: 15 }));
   assert.equal(btc.priority, 10);
   assert.equal(gold.priority, 0);
-  assert.match(gold.message, /GOLD, 15 minute/);
+  assert.match(gold.message, /GOLD 15-minute market scan: UP/);
 });
 
 test("converts only strong 5m and 15m scan results into paper-only alerts", () => {

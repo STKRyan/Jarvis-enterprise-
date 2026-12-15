@@ -23,11 +23,11 @@ The module adds `pg`, `bcryptjs`, and `nodemailer`. Keep the existing dependenci
 
 1. Take and verify a PostgreSQL backup.
 2. Confirm `DATABASE_URL` points to the intended Jarvis PostgreSQL database.
-3. Review `database/migrations/005_email_authentication.sql`.
-4. Apply it once using your normal migration process or PostgreSQL client:
+3. Review `database/migrations/005_email_authentication.sql` and `database/migrations/006_local_auth_owner_roles.sql`.
+4. Apply both additive migrations in order using your normal migration process or PostgreSQL client:
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/005_email_authentication.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/005_email_authentication.sql\npsql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/006_local_auth_owner_roles.sql
 ```
 
 This migration creates only new `local_auth_*` tables and indexes. It does not reset, drop, or alter existing Jarvis tables. Never run integration tests against production.
@@ -39,7 +39,7 @@ Set these in Render's environment settings (not in Git):
 - `DATABASE_URL`: PostgreSQL connection string
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`: SMTP provider settings
 - `APP_BASE_URL`: public Jarvis base URL; HTTPS is mandatory when `NODE_ENV=production`
-- `AUTH_RATE_LIMIT_SECRET`: optional random secret for hashing rate-limit keys
+- `AUTH_RATE_LIMIT_SECRET`: optional random secret for hashing rate-limit keys\n- `JARVIS_OWNER_EMAILS`: comma-separated owner allowlist; defaults to `rneal024@gmail.com,stkryanyt@gmail.com`
 - `BCRYPT_ROUNDS`: optional bcrypt cost, defaults to 12
 - `EMAIL_AUTH_DB_POOL_MAX`: optional pool size, defaults to 5
 
@@ -76,4 +76,4 @@ To run PostgreSQL integration tests, create a dedicated disposable test database
 
 ## Frontend integration
 
-The API is independent of Discord. The frontend should present these endpoints as a separate email sign-in / registration / recovery path. A verified local email account is a separate identity; matching email addresses do not associate it with a Discord identity.
+The API is independent of Discord. The frontend provides a separate email sign-in / registration / recovery panel. Verified addresses in `JARVIS_OWNER_EMAILS` receive the `owner` role; all other registrations receive `user`. An allowlisted active account is promoted on login, so the migration can be applied after a previous local registration. Owner status is never granted by a user-submitted role field. `/api/auth/me` returns the authenticated local account and role. The `/verify-email` and `/reset-password` routes serve the recovery UI. A verified local email account is a separate identity; matching email addresses do not associate it with a Discord identity.

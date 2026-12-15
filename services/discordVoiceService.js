@@ -81,6 +81,22 @@ async function getGeminiClients() {
   return geminiClients;
 }
 
+async function requestJarvisApi(route, payload) {
+  const baseUrl = (process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com').replace(/\\/+$/, '');
+  const token = process.env.VOICE_SERVICE_TOKEN || process.env.JARVIS_WORKER_SHARED_TOKEN;
+  const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const response = await fetch(baseUrl + route, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(45_000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Jarvis AI API returned HTTP ${response.status}`);
+  return data;
+}
+
 function numberOrNull(value) {
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
@@ -650,7 +666,7 @@ class DiscordVoiceService extends EventEmitter {
           'Jarvis Discord status:',
           `Voice connection: ${this.connection?.state?.status || 'offline'}`,
           `Listening: ${this.listening ? 'yes' : 'no'}`,
-          `AI speech: ${process.env.GEMINI_API_KEY ? 'configured' : 'missing GEMINI_API_KEY'}`,
+          `AI speech: ${process.env.GEMINI_API_KEY ? 'direct Gemini configured' : process.env.VOICE_SERVICE_TOKEN ? 'remote Jarvis API configured' : 'missing AI key/token'}`,
           `Queued announcements: ${this.queue.length}`,
           `Voice channel: ${process.env.DISCORD_VOICE_CHANNEL_ID || 'not configured'}`,
           'Voice conversation: moderator runs !listen, each speaker runs !voice-consent, then speaks.',
@@ -664,8 +680,8 @@ class DiscordVoiceService extends EventEmitter {
           await message.reply('Jarvis is not connected to voice yet.').catch(() => {});
           return;
         }
-        if (!process.env.GEMINI_API_KEY) {
-          await message.reply('Voice output needs a valid GEMINI_API_KEY on the Discord voice worker.').catch(() => {});
+        if (!process.env.GEMINI_API_KEY && !process.env.VOICE_SERVICE_TOKEN) {
+          await message.reply('Voice output needs GEMINI_API_KEY or VOICE_SERVICE_TOKEN linked to the Jarvis AI web service.').catch(() => {});
           return;
         }
         if (this.queue.length >= MAX_QUEUE) this.queue.shift();
@@ -756,8 +772,8 @@ class DiscordVoiceService extends EventEmitter {
       return;
     }
 
-    if (!process.env.GEMINI_API_KEY?.trim()) {
-      throw new Error('Voice conversation requires a valid GEMINI_API_KEY on this Discord worker.');
+    if (!process.env.GEMINI_API_KEY?.trim() && !process.env.VOICE_SERVICE_TOKEN?.trim()) {
+      throw new Error('Voice conversation requires GEMINI_API_KEY or VOICE_SERVICE_TOKEN linked to the Jarvis AI web service.');
     }
     const receiver = this.connection.receiver;
     if (!receiver?.speaking) throw new Error('Discord voice receiver is unavailable');
@@ -878,27 +894,38 @@ class DiscordVoiceService extends EventEmitter {
   }
 
   async generateVoiceReply(userId, transcript) {
-    const { chat } = await getGeminiClients();
     const history = this.userConversations.get(userId) || [];
-    const marketContext = this.latestSignalContext
-      ? `Latest verified Jarvis paper signal: ${this.latestSignalContext}. If it is not relevant, answer the user's general question normally.`
-      : 'No verified live signal is currently available. Do not invent prices, order-book readings, signals, or trades.';
-    const response = await chat.models.generateContent({
-      model: process.env.JARVIS_GEMINI_CHAT_MODEL || 'gemini-2.5-flash',
-      contents: [
-        ...history.map(item => ({
-          role: item.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: item.content }],
-        })),
-        { role: 'user', parts: [{ text: `${marketContext}\n\nUser message: ${transcript}` }] },
-      ],
-      config: {
-        systemInstruction: 'You are Jarvis, a helpful, concise conversational assistant in a Discord voice call or text channel. Answer general questions clearly and naturally. For trading, focus on BTC 5-minute and 15-minute first, but answer about ETH, SOL, XRP, DOGE, BNB, HYPE, Gold, Silver, and Oil when asked. Trading is paper-only. Never claim live prices, order books, market feeds, signals, or trades are verified unless supplied in the latest verified context. Never execute trades or claim you did.',
-        temperature: 0.4,
-        maxOutputTokens: 350,
-      },
-    });
-    const reply = String(response.text || '').trim();
+    const context = this.latestSignalContext
+      ? { latestVerifiedPaperSignal: this.latestSignalContext }
+      : { liveSignalStatus: 'No verified live signal is currently available. Do not invent prices or order-book readings.' };
+    let reply = '';
+    try {
+      const remote = await requestJarvisApi('/api/jarvis/chat', {
+        message: transcript,
+        history: history.map(item => ({ role: item.role === 'assistant' ? 'model' : 'user', text: item.content })),
+        context: { ...context, source: 'discord_voice', tradingMode: 'paper_only' },
+      });
+      reply = String(remote.reply || '').trim();
+    } catch (remoteError) {
+      if (!process.env.GEMINI_API_KEY?.trim()) throw remoteError;
+      const { chat } = await getGeminiClients();
+      const response = await chat.models.generateContent({
+        model: process.env.JARVIS_GEMINI_CHAT_MODEL || 'gemini-2.5-flash',
+        contents: [
+          ...history.map(item => ({
+            role: item.role === 'assistant' ? 'model' : 'user',
+            parts: [{ text: item.content }],
+          })),
+          { role: 'user', parts: [{ text: `${JSON.stringify(context)}\\n\\nUser message: ${transcript}` }] },
+        ],
+        config: {
+          systemInstruction: 'You are Jarvis, a helpful, concise conversational assistant in a Discord voice call or text channel. Focus on BTC 5-minute and 15-minute first, but answer questions about ETH, SOL, XRP, DOGE, BNB, HYPE, Gold, Silver, and Oil. Trading is paper-only. Never invent live prices or signals.',
+          temperature: 0.4,
+          maxOutputTokens: 350,
+        },
+      });
+      reply = String(response.text || '').trim();
+    }
     if (!reply) return null;
     this.userConversations.set(userId, [
       ...history,
@@ -907,7 +934,6 @@ class DiscordVoiceService extends EventEmitter {
     ].slice(-24));
     return reply.slice(0, MAX_SPEECH_CHARS);
   }
-
   async transcribeUtterance({ pcm, userId, displayName, session }) {
     const controller = new AbortController();
     this.transcriptionTasks.set(userId, controller);
@@ -1008,25 +1034,43 @@ class DiscordVoiceService extends EventEmitter {
     try {
       tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jarvis-piper-'));
       const audioFile = path.join(tempDir, 'speech.wav');
-      const { tts } = await getGeminiClients();
-      const speech = await tts.models.generateContent({
-        model: process.env.JARVIS_GEMINI_TTS_MODEL || 'gemini-3.8-flash-lite-tts',
-        contents: [{
-          role: 'user',
-          parts: [{
-            text,
-            speechMetadata: { style: 'Calm, clear British gentleman speaking naturally at a steady conversational pace.' },
+      let audioBytes = null;
+      let mimeType = 'audio/wav';
+      try {
+        const remote = await requestJarvisApi('/api/jarvis/tts', {
+          text,
+          voiceName: process.env.JARVIS_GEMINI_TTS_VOICE || 'Charon',
+          style: 'Calm, clear British gentleman speaking naturally at a steady conversational pace.',
+        });
+        if (remote.audioBase64) {
+          audioBytes = Buffer.from(remote.audioBase64, 'base64');
+          mimeType = String(remote.mimeType || 'audio/wav').toLowerCase();
+        } else {
+          throw new Error(remote.reason || 'Jarvis AI web service returned no speech audio.');
+        }
+      } catch (remoteError) {
+        if (!process.env.GEMINI_API_KEY?.trim()) throw remoteError;
+        const { tts } = await getGeminiClients();
+        const speech = await tts.models.generateContent({
+          model: process.env.JARVIS_GEMINI_TTS_MODEL || 'gemini-3.8-flash-lite-tts',
+          contents: [{
+            role: 'user',
+            parts: [{
+              text,
+              speechMetadata: { style: 'Calm, clear British gentleman speaking naturally at a steady conversational pace.' },
+            }],
           }],
-        }],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: process.env.JARVIS_GEMINI_TTS_VOICE || 'Charon' } } },
-        },
-      });
-      const audioPart = speech.candidates?.[0]?.content?.parts?.find(part => part.inlineData?.data);
-      if (!audioPart?.inlineData?.data) throw new Error('Gemini speech generation returned no audio.');
-      const mimeType = String(audioPart.inlineData.mimeType || 'audio/pcm;rate=24000').toLowerCase();
-      const audioBytes = Buffer.from(audioPart.inlineData.data, 'base64');
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: process.env.JARVIS_GEMINI_TTS_VOICE || 'Charon' } } },
+          },
+        });
+        const audioPart = speech.candidates?.[0]?.content?.parts?.find(part => part.inlineData?.data);
+        if (!audioPart?.inlineData?.data) throw new Error('Gemini speech generation returned no audio.');
+        audioBytes = Buffer.from(audioPart.inlineData.data, 'base64');
+        mimeType = String(audioPart.inlineData.mimeType || 'audio/pcm;rate=24000').toLowerCase();
+      }
+      if (!audioBytes?.length) throw new Error('Jarvis speech generation returned empty audio.');
       if (mimeType.includes('wav')) await fs.writeFile(audioFile, audioBytes);
       else {
         const sampleRate = Number(mimeType.match(/rate=(\\d+)/)?.[1] || 24_000);

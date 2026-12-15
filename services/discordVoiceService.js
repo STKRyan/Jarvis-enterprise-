@@ -86,6 +86,35 @@ function numberOrNull(value) {
   return Number.isFinite(n) ? n : null;
 }
 
+function marketScanToSignal(market, interval, now = Date.now()) {
+  if (!market || typeof market !== 'object') return null;
+  const timeframe = interval === '15m' ? 15 : interval === '5m' ? 5 : 0;
+  const direction = String(market.call || '').toUpperCase();
+  const asset = String(market.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const score = numberOrNull(market.score);
+  const price = numberOrNull(market.price);
+  const threshold = asset === 'BTC' ? 70 : 78;
+  if (!timeframe || !asset || !['BUY', 'SELL'].includes(direction) ||
+      score === null || score < threshold || score > 100 ||
+      price === null || price <= 0 || market.source === 'unavailable') return null;
+  const roundStart = Math.floor(now / (timeframe * 60_000)) * timeframe * 60_000;
+  return {
+    id: `market-scan-${asset}-${timeframe}-${roundStart}`,
+    asset,
+    timeframe,
+    direction: direction === 'BUY' ? 'UP' : 'DOWN',
+    status: 'confirmed',
+    confirmed: true,
+    confidence: score,
+    entry: price,
+    timestamp: new Date(now).toISOString(),
+    paper_only: true,
+    reason: String(market.reason || 'Five-candle market scan'),
+    netReturnPct: numberOrNull(market.netReturnPct),
+    volumeExpansion: numberOrNull(market.volumeExpansion),
+  };
+}
+
 function safeErrorDetails(error) {
   const raw = error?.rawError && typeof error.rawError === 'object' ? error.rawError : {};
   return {
@@ -117,8 +146,13 @@ function toAnnouncement(signal) {
   const side = ['UP', 'LONG'].includes(direction) ? 'UP' : 'DOWN';
   const entry = numberOrNull(signal.entry);
   const strengthText = Math.round(confidence);
-  const entryText = entry === null ? '' : `, entry ${entry}`;
-  const message = `Jarvis confirmed ${asset}, ${timeframe} minute, ${side}. Signal strength ${strengthText} out of 100${entryText}. Paper only.`;
+  const entryText = entry === null ? '' : `, reference price ${entry}`;
+  const move = numberOrNull(signal.netReturnPct);
+  const volume = numberOrNull(signal.volumeExpansion);
+  const scanDetail = move === null ? '' : `, five-candle move ${move.toFixed(2)} percent`;
+  const volumeDetail = volume === null ? '' : `, volume ${volume.toFixed(2)} times baseline`;
+  const reason = typeof signal.reason === 'string' ? ` ${signal.reason}` : '';
+  const message = `Jarvis ${asset} ${timeframe}-minute market scan: ${side}, score ${strengthText} out of 100${entryText}${scanDetail}${volumeDetail}.${reason} Paper only.`;
   return { message: message.slice(0, MAX_SPEECH_CHARS), key: String(signal.id || signal.signal_id || [asset, timeframe, side, signal.timestamp || ''].join(':')), priority: asset === 'BTC' ? 10 : 0 };
 }
 
@@ -148,6 +182,9 @@ class DiscordVoiceService extends EventEmitter {
     this.autoJoinEnabled = true;
     this.reconnectTimer = null;
     this.reconnectAttempts = 0;
+    this.marketPollTimer = null;
+    this.marketPollBusy = false;
+    this.marketPollLastErrorAt = 0;
     this.signalHandler = signal => this.publishSignal(signal);
     this.messageHandler = message => { void this.handleCommand(message); };
     this.speakingHandler = userId => this.handleSpeaking(userId);
@@ -249,6 +286,7 @@ class DiscordVoiceService extends EventEmitter {
       this.autoJoinEnabled = true;
       await this.joinChannel(DISCORD_GUILD_ID, DISCORD_VOICE_CHANNEL_ID);
       this.reconnectAttempts = 0;
+      this.startMarketSignalPolling();
       this.emit('ready');
       return true;
     } catch (error) {
@@ -473,6 +511,41 @@ class DiscordVoiceService extends EventEmitter {
     }
     this.reconnectAttempts = 0;
     return channel;
+  }
+
+  startMarketSignalPolling() {
+    if (this.marketPollTimer) return;
+    void this.pollMarketSignals();
+    this.marketPollTimer = setInterval(() => { void this.pollMarketSignals(); }, 30_000);
+    this.marketPollTimer.unref?.();
+  }
+
+  async pollMarketSignals() {
+    if (this.marketPollBusy || !this.started) return;
+    this.marketPollBusy = true;
+    const baseUrl = (process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com').replace(/\\/$/, '');
+    try {
+      for (const interval of ['5m', '15m']) {
+        const response = await fetch(`${baseUrl}/api/market/scan?interval=${interval}`, {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(8_000),
+        });
+        if (!response.ok) throw new Error(`Market scan ${interval} returned HTTP ${response.status}`);
+        const payload = await response.json();
+        const markets = Array.isArray(payload?.markets) ? payload.markets : [];
+        for (const market of markets) {
+          const signal = marketScanToSignal(market, interval);
+          if (signal) this.publishSignal(signal);
+        }
+      }
+    } catch (error) {
+      if (Date.now() - this.marketPollLastErrorAt > 60_000) {
+        this.marketPollLastErrorAt = Date.now();
+        this.logError('market_signal_poll', error, { apiBase: baseUrl });
+      }
+    } finally {
+      this.marketPollBusy = false;
+    }
   }
 
   scheduleReconnect() {
@@ -953,6 +1026,8 @@ class DiscordVoiceService extends EventEmitter {
 
   async stop() {
     this.autoJoinEnabled = false;
+    if (this.marketPollTimer) clearInterval(this.marketPollTimer);
+    this.marketPollTimer = null;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
     this.stopListening();
@@ -970,4 +1045,4 @@ class DiscordVoiceService extends EventEmitter {
   }
 }
 
-module.exports = { DiscordVoiceService, pcmToWav, toAnnouncement };
+module.exports = { DiscordVoiceService, marketScanToSignal, pcmToWav, toAnnouncement };

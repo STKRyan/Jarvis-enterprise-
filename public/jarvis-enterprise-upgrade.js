@@ -46,7 +46,8 @@
         <span id="jarvisVoiceRateValue">1.00×</span>
         <span>· Animations are not trade confirmations.</span>
       </div>`;
-    assistant.appendChild(lab);
+    const host = document.querySelector(".column.centercol") || assistant;
+    host.appendChild(lab);
   }
 
   class JarvisAudioService {

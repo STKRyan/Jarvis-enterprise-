@@ -10,6 +10,13 @@ class IngestTests(unittest.TestCase):
   self.assertEqual(m.asset_match("ETH price"),"ETH")
   self.assertIsNone(m.asset_match("whether price rises"))
   self.assertIsNone(m.asset_match("Bitcoin versus Ethereum market"))
+  self.assertEqual(tuple(m.ASSETS),("BTC","ETH","SOL","XRP","DOGE","ADA","AVAX","LINK","DOT","MATIC","LTC"))
+  self.assertEqual(m.asset_match("Cardano ADA market"),"ADA")
+  self.assertEqual(m.asset_match("Avalanche AVAX 15m market"),"AVAX")
+  self.assertEqual(m.asset_match("Chainlink LINK market"),"LINK")
+  self.assertEqual(m.asset_match("Polkadot DOT market"),"DOT")
+  self.assertEqual(m.asset_match("Polygon MATIC market"),"MATIC")
+  self.assertEqual(m.asset_match("Litecoin LTC market"),"LTC")
  def test_probability_range(self):
   self.assertEqual(m.probability("0.72"),0.72)
   self.assertIsNone(m.probability(72))

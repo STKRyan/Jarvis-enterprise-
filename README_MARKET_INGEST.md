@@ -2,7 +2,7 @@
 
 scripts/market_ingest.py imports public Kalshi and Polymarket historical prediction prices into SQLite, DuckDB, or the Jarvis PostgreSQL database. PostgreSQL mode creates only the two dedicated market-history tables if absent; it does not alter user, subscription, wallet, authentication, or trading tables. It does not place trades or generate calls.
 
-Assets: BTC, ETH, SOL, XRP, ZEC, HYPE, DOGE, BNB, GOLD, SILVER, OIL. Discovery uses whole-word aliases against market titles, descriptions, and tickers. Ambiguous markets are skipped.
+Assets: BTC, ETH, SOL, XRP, DOGE, ADA, AVAX, LINK, DOT, MATIC, LTC. Discovery uses whole-word aliases against market titles, descriptions, and tickers. Ambiguous markets are skipped.
 
 ## Run
 

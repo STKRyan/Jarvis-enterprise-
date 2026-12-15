@@ -49,6 +49,41 @@
     $("jaIdentity").appendChild(p);
     const out=document.createElement("button");out.textContent="SIGN OUT";out.onclick=async()=>{try{await request("logout",{});location.reload()}catch(e){status(e.message)}};
     $("jaIdentity").appendChild(out);
+    if(data.user.role==="owner") {
+      const panel=document.createElement("section");
+      panel.id="jarvisOwnerTradingControls";
+      panel.style.cssText="margin-top:10px;padding:10px;border:1px solid rgba(141,255,190,.35);border-radius:8px;background:#071a18";
+      panel.innerHTML=`
+        <h3 style="font-size:12px;color:#8dffbe;margin-bottom:8px">GLOBAL TRADING AVAILABILITY</h3>
+        <label style="display:flex;gap:8px;align-items:center;margin:7px 0"><input id="joMaster" type="checkbox" style="width:auto;margin:0"> Owner master switch</label>
+        <label style="display:flex;gap:8px;align-items:center;margin:7px 0"><input id="joBypass" type="checkbox" style="width:auto;margin:0"> Bypass the 100 completed paper-call threshold</label>
+        <p id="joStats" style="font-size:11px;color:#a9bfd0;line-height:1.45">Loading persisted control state…</p>
+        <input id="joReason" type="text" maxlength="500" value="Owner dashboard control update" aria-label="Reason for trading control change">
+        <button class="primary" id="joSave" type="button">SAVE OWNER CONTROLS</button>
+        <p style="font-size:10px;color:#e6c98b;line-height:1.4">This controls global availability only. It does not submit orders or bypass account authorization, risk limits, or emergency stops.</p>
+      `;
+      $("jaIdentity").appendChild(panel);
+      const refreshControls=async()=>{
+        const response=await fetch("/api/owner/trading-control",{credentials:"same-origin",cache:"no-store"});
+        const state=await response.json().catch(()=>({}));
+        if(!response.ok) throw new Error(state.error||"Could not load owner controls.");
+        $("joMaster").checked=Boolean(state.masterEnabled);
+        $("joBypass").checked=Boolean(state.paperThresholdBypass);
+        $("joStats").textContent="Availability: "+(state.liveTradingAvailable?"ENABLED":"DISABLED")+" · Qualifying completed paper calls: "+state.completedPaperCalls+"/"+state.requiredPaperCalls+(state.thresholdMet?" · threshold met":" · threshold pending");
+      };
+      refreshControls().catch(e=>{$("joStats").textContent=e.message});
+      $("joSave").onclick=async()=>{
+        const save=$("joSave"); save.disabled=true;
+        try {
+          const response=await fetch("/api/owner/trading-control",{method:"PUT",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({masterEnabled:$("joMaster").checked,paperThresholdBypass:$("joBypass").checked,reason:$("joReason").value.trim()})});
+          const state=await response.json().catch(()=>({}));
+          if(!response.ok) throw new Error(state.error||"Could not save owner controls.");
+          $("joStats").textContent="Availability: "+(state.liveTradingAvailable?"ENABLED":"DISABLED")+" · Qualifying completed paper calls: "+state.completedPaperCalls+"/"+state.requiredPaperCalls+(state.thresholdMet?" · threshold met":" · threshold pending");
+          status("Owner trading controls saved. Order execution remains separately gated.");
+        } catch(e) { status(e.message); }
+        finally { save.disabled=false; }
+      };
+    }
     status(data.user.role==="owner"?"Owner account authenticated.":"Account authenticated.");
   }
   $("jaLogin").onclick=async()=>{try{if(!email()||!password())throw new Error("Enter your email and password.");await request("login",{email:email(),password:password()});await refresh()}catch(e){status(e.message)}};

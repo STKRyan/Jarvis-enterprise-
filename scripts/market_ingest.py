@@ -3,10 +3,17 @@
 import argparse, datetime as dt, email.utils, json, logging, os, re, sqlite3, time, urllib.parse, urllib.request, urllib.error, sys
 
 ASSETS = {
- "BTC": ("bitcoin","btc"), "ETH": ("ethereum","ether","eth"), "SOL": ("solana","sol"),
- "XRP": ("ripple","xrp"), "ZEC": ("zcash","zec"), "HYPE": ("hyperliquid","hype"),
- "DOGE": ("dogecoin","doge"), "BNB": ("binance coin","bnb"), "GOLD": ("gold","xau"),
- "SILVER": ("silver","xag"), "OIL": ("crude oil","wti","brent","oil")
+ "BTC": ("bitcoin","btc"),
+ "ETH": ("ethereum","ether","eth"),
+ "SOL": ("solana","sol"),
+ "XRP": ("ripple","xrp"),
+ "DOGE": ("dogecoin","doge"),
+ "ADA": ("cardano","ada"),
+ "AVAX": ("avalanche","avax"),
+ "LINK": ("chainlink",),
+ "DOT": ("polkadot",),
+ "MATIC": ("polygon","matic","pol"),
+ "LTC": ("litecoin","ltc")
 }
 KALSHI="https://external-api.kalshi.com/trade-api/v2"
 GAMMA="https://gamma-api.polymarket.com"

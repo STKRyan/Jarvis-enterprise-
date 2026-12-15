@@ -15,8 +15,13 @@ function evaluateLiveEligibility(account = {}) {
   if (!Number.isFinite(account.settledBalance) || account.settledBalance < (minimum || Infinity)) {
     reasons.push("The required settled balance has not cleared.");
   }
-  if (!Number.isInteger(account.completedPaperCalls) || account.completedPaperCalls < PAPER_CALLS_REQUIRED) {
+  const paperThresholdBypassed = account.paperThresholdBypassed === true;
+  if (!paperThresholdBypassed &&
+      (!Number.isInteger(account.completedPaperCalls) || account.completedPaperCalls < PAPER_CALLS_REQUIRED)) {
     reasons.push("At least 100 completed paper calls are required.");
+  }
+  if (account.globalLiveTradingAvailable === false) {
+    reasons.push("Global live-trading availability is disabled by the owner.");
   }
   if (account.ownerAuthorized !== true) reasons.push("Explicit owner authorization is required.");
   if (account.liveModeEnabled !== true) reasons.push("Live mode has not been explicitly enabled.");

@@ -7,7 +7,8 @@ The Node voice service is the single owner of the Discord Gateway connection. Do
 - `DISCORD_BOT_TOKEN`
 - `DISCORD_GUILD_ID`
 - `DISCORD_VOICE_CHANNEL_ID`
-- `VOICE_SERVICE_TOKEN` — must match `JARVIS_WORKER_SHARED_TOKEN` on the Jarvis AI web service; the worker uses the web service's existing Gemini key for chat and TTS. A direct `GEMINI_API_KEY` on the worker is an optional fallback.
+- `JARVIS_WORKER_SHARED_TOKEN` — copy the same secret value used by the Jarvis AI web service. This dedicated variable is preferred for authenticated chat, transcription, and TTS requests.
+- `GEMINI_API_KEY` on the worker is optional; if present it is a direct fallback. Keep the existing `VOICE_SERVICE_TOKEN` unchanged for any legacy voice-audio integration.
 
 Optional:
 - `JARVIS_MARKET_API_URL` — defaults to `https://jarvis-enterpris.onrender.com`; the worker polls the 5m and 15m market scan endpoints every 30 seconds.
@@ -16,7 +17,7 @@ Optional:
 - `JARVIS_GEMINI_TTS_MODEL`
 - `JARVIS_GEMINI_TTS_VOICE`
 
-Never commit API keys or bot tokens. Set them in the Render service's Environment page. The `VOICE_SERVICE_TOKEN` value on the voice worker and `JARVIS_WORKER_SHARED_TOKEN` on the AI web service must be identical; do not paste either value into chat.
+Never commit API keys or bot tokens. Set them in the Render service's Environment page. The `JARVIS_WORKER_SHARED_TOKEN` value on the voice worker and the AI web service must be identical; do not paste either value into chat.
 
 ## Discord Developer Portal
 

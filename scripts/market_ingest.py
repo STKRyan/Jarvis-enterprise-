@@ -272,7 +272,7 @@ def poly_history(token,start,end,fidelity):
             seen.add(next_cursor); cursor=next_cursor; time.sleep(.08)
         else:
             raise RuntimeError("Polymarket recent history exceeded 10000 pages")
-        window_start=window_end+1; time.sleep(.08)
+        window_start=window_end; time.sleep(.08)
     return out
 
 def poly_interval_minutes(point,requested_bucket):

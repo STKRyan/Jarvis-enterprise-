@@ -37,7 +37,7 @@
   panel.setAttribute("aria-label", "Historical market data");
   panel.innerHTML = `
     <div class="jh-head"><div><div class="jh-title">JARVIS MARKET HISTORY</div><div class="jh-muted">Kalshi + Polymarket historical probability records</div></div><button id="jhClose" class="jh-controls">CLOSE ✕</button></div>
-    <div class="jh-controls"><label>Asset <select id="jhAsset"></select></label><label>Provider <select id="jhProvider"><option value="polymarket">Polymarket</option><option value="kalshi">Kalshi</option></select></label><button id="jhRefresh" type="button">REFRESH</button></div>
+    <div class="jh-controls"><label>Asset <select id="jhAsset"></select></label><label>Provider <select id="jhProvider"><option value="polymarket">Polymarket</option><option value="kalshi">Kalshi</option></select></label><label>Market / outcome <select id="jhMarket"><option value="">No imported markets</option></select></label><button id="jhRefresh" type="button">REFRESH</button></div>
     <div id="jhStatus" role="status">Loading historical data status…</div>
     <div id="jhSummary" class="jh-grid"></div>
     <canvas id="jhChart" width="1200" height="240" aria-label="Historical probability chart"></canvas>
@@ -90,28 +90,54 @@
       $("jhSummary").append(card(item.asset+" · "+item.provider,Number(item.rows).toLocaleString()+" rows","Latest: "+(item.latestObservation?new Date(item.latestObservation).toISOString():"—")));
     }
   }
+  async function loadMarkets() {
+    const asset=$("jhAsset").value,provider=$("jhProvider").value;
+    status("Finding imported "+asset+" "+provider+" markets…");
+    const response=await fetch("/api/market-history/markets?asset="+encodeURIComponent(asset)+"&provider="+encodeURIComponent(provider),{cache:"no-store"});
+    const data=await response.json(); if(!response.ok) throw new Error(data.error||"Could not load market list.");
+    const select=$("jhMarket"); select.replaceChildren();
+    for(const market of (data.markets||[])){
+      const option=document.createElement("option");
+      option.value=JSON.stringify([market.marketId,market.tokenId||""]);
+      option.textContent=[market.title,market.outcome].filter(Boolean).join(" · ").slice(0,180);
+      option.title=market.title+" · "+market.outcome+" · "+market.rows+" rows";
+      select.appendChild(option);
+    }
+    if(!select.options.length){
+      const option=document.createElement("option"); option.value=""; option.textContent="No imported markets"; select.appendChild(option);
+      draw([]); $("jhRows").replaceChildren();
+      status(data.message||"No history imported for this asset/provider yet.");
+      return;
+    }
+    await loadSeries();
+  }
   async function loadSeries() {
     const asset=$("jhAsset").value,provider=$("jhProvider").value;
-    status("Loading "+asset+" "+provider+" observations…");
-    const response=await fetch("/api/market-history/series?asset="+encodeURIComponent(asset)+"&provider="+encodeURIComponent(provider)+"&limit=500",{cache:"no-store"});
+    let selection;
+    try { selection=JSON.parse($("jhMarket").value); } catch (_) { selection=null; }
+    if(!Array.isArray(selection)||selection.length!==2){draw([]);return;}
+    const marketId=selection[0],tokenId=selection[1];
+    status("Loading "+asset+" "+provider+" historical market…");
+    const response=await fetch("/api/market-history/series?asset="+encodeURIComponent(asset)+"&provider="+encodeURIComponent(provider)+"&market_id="+encodeURIComponent(marketId)+"&token_id="+encodeURIComponent(tokenId)+"&limit=500",{cache:"no-store"});
     const data=await response.json(); if(!response.ok) throw new Error(data.error||"Could not load history.");
     draw(data.points||[]);
     $("jhRows").replaceChildren();
     for(const point of [...(data.points||[])].reverse().slice(0,100)){
       const tr=document.createElement("tr");
-      const values=[point.observedAt?new Date(point.observedAt).toISOString().replace("T"," ").replace("Z",""):"—",point.title||point.marketId,(point.probability*100).toFixed(2)+"%",point.intervalMinutes+"m"];
+      const values=[point.observedAt?new Date(point.observedAt).toISOString().replace("T"," ").replace("Z",""):"—",point.title||point.marketId,(point.probability*100).toFixed(2)+"%",(point.intervalMinutes===0?"exact tick":point.intervalMinutes+"m")];
       for(const value of values){const td=document.createElement("td");td.textContent=String(value);tr.appendChild(td);}
       $("jhRows").appendChild(tr);
     }
     status(data.count?("Loaded "+data.count+" observations for "+asset+" from "+provider+"."):(data.message||"No history imported for this asset/provider yet."));
   }
   async function refresh() {
-    try { await loadSummary(); await loadSeries(); }
+    try { await loadSummary(); await loadMarkets(); }
     catch(error){status(error.message);}
   }
   launcher.onclick=()=>{panel.classList.toggle("open");if(panel.classList.contains("open"))refresh();};
   $("jhClose").onclick=()=>panel.classList.remove("open");
   $("jhRefresh").onclick=refresh;
-  $("jhAsset").onchange=loadSeries;
-  $("jhProvider").onchange=loadSeries;
+  $("jhAsset").onchange=refresh;
+  $("jhProvider").onchange=refresh;
+  $("jhMarket").onchange=loadSeries;
 })();

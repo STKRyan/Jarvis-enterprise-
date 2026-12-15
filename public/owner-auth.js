@@ -56,7 +56,9 @@
   $("jaForgot").onclick=async()=>{try{if(!email())throw new Error("Enter the account email first.");const d=await request("forgot-password",{email:email()});status(d.message)}catch(e){status(e.message)}};
   const params=new URLSearchParams(location.search);
   const resetToken=params.get("token");
-  if(location.pathname.endsWith("/reset-password")&&resetToken){
+  if(location.pathname.endsWith("/verify-email")&&resetToken){
+    request("verify-email",{token:resetToken}).then(()=>{status("Email verified. You can now sign in.");history.replaceState({}, "", location.pathname)}).catch(e=>status(e.message));
+  } else if(location.pathname.endsWith("/reset-password")&&resetToken){
     $("jaFields").innerHTML='<p>Choose a new password for your account.</p><input id="jaNewPassword" type="password" autocomplete="new-password" placeholder="New password (12+ characters)" maxlength="72"><button class="primary" id="jaReset">RESET PASSWORD</button>';
     $("jaReset").onclick=async()=>{try{await request("reset-password",{token:resetToken,newPassword:$("jaNewPassword").value});status("Password updated. You can now sign in.");history.replaceState({}, "", location.pathname)}catch(e){status(e.message)}};
   } else { refresh().catch(()=>{}); }

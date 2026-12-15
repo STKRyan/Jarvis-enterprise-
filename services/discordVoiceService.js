@@ -44,7 +44,10 @@ const MAX_UTTERANCE_BYTES = 48_000 * 2 * 2 * 15;
 const MAX_TRANSCRIPTION_QUEUE = 4;
 const MAX_TRANSCRIPT_CHARS = 1800;
 
-function pcmToWav(pcm) {
+function pcmToWav(pcm, sampleRate = 48_000, channels = 2) {
+  if (!Buffer.isBuffer(pcm) || pcm.length === 0 || pcm.length % (channels * 2) !== 0) {
+    throw new TypeError('PCM audio must be non-empty signed 16-bit little-endian samples.');
+  }
   const header = Buffer.alloc(44);
   header.write('RIFF', 0);
   header.writeUInt32LE(36 + pcm.length, 4);
@@ -52,14 +55,30 @@ function pcmToWav(pcm) {
   header.write('fmt ', 12);
   header.writeUInt32LE(16, 16);
   header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(2, 22);
-  header.writeUInt32LE(48_000, 24);
-  header.writeUInt32LE(192_000, 28);
-  header.writeUInt16LE(4, 32);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * channels * 2, 28);
+  header.writeUInt16LE(channels * 2, 32);
   header.writeUInt16LE(16, 34);
   header.write('data', 36);
   header.writeUInt32LE(pcm.length, 40);
   return Buffer.concat([header, pcm]);
+}
+
+let geminiClients = null;
+let geminiClientsKey = null;
+async function getGeminiClients() {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) throw new Error('GEMINI_API_KEY is not configured on the Discord voice worker.');
+  if (!geminiClients || geminiClientsKey !== apiKey) {
+    const { GoogleGenAI } = await import('@google/genai');
+    geminiClients = {
+      chat: new GoogleGenAI({ apiKey }),
+      tts: new GoogleGenAI({ apiKey, apiVersion: 'v1beta' }),
+    };
+    geminiClientsKey = apiKey;
+  }
+  return geminiClients;
 }
 
 function numberOrNull(value) {
@@ -100,7 +119,7 @@ function toAnnouncement(signal) {
   const strengthText = Math.round(confidence);
   const entryText = entry === null ? '' : `, entry ${entry}`;
   const message = `Jarvis confirmed ${asset}, ${timeframe} minute, ${side}. Signal strength ${strengthText} out of 100${entryText}. Paper only.`;
-  return { message: message.slice(0, MAX_SPEECH_CHARS), key: String(signal.id || signal.signal_id || [asset, timeframe, side, signal.timestamp || ''].join(':')) };
+  return { message: message.slice(0, MAX_SPEECH_CHARS), key: String(signal.id || signal.signal_id || [asset, timeframe, side, signal.timestamp || ''].join(':')), priority: asset === 'BTC' ? 10 : 0 };
 }
 
 class DiscordVoiceService extends EventEmitter {
@@ -124,6 +143,8 @@ class DiscordVoiceService extends EventEmitter {
     this.transcriptionTasks = new Map();
     this.userConversations = new Map();
     this.processingTranscription = false;
+    this.joinInFlight = null;
+    this.latestSignalContext = null;
     this.signalHandler = signal => this.publishSignal(signal);
     this.messageHandler = message => { void this.handleCommand(message); };
     this.speakingHandler = userId => this.handleSpeaking(userId);
@@ -213,9 +234,7 @@ class DiscordVoiceService extends EventEmitter {
         throw new Error('Configured Discord guild could not be verified');
       }
 
-      // Discord does not expose a dependable API flag for the Developer Portal's
-      // Message Content Intent toggle. Confirm it manually in Developer Portal.
-      console.warn('[discord-voice] Message Content Intent is required: enable it under Developer Portal > Application > Bot > Privileged Gateway Intents. Portal state cannot be verified by this service.');
+      // Mention-based chat and text commands require Message Content Intent; verify it in the Developer Portal.
 
       this.started = true;
       await this.joinChannel(DISCORD_GUILD_ID, DISCORD_VOICE_CHANNEL_ID);
@@ -233,6 +252,14 @@ class DiscordVoiceService extends EventEmitter {
   }
 
   async joinChannel(guildId, channelId) {
+    if (this.joinInFlight) return this.joinInFlight;
+    this.joinInFlight = this.joinChannelOnce(guildId, channelId).finally(() => {
+      this.joinInFlight = null;
+    });
+    return this.joinInFlight;
+  }
+
+  async joinChannelOnce(guildId, channelId) {
     const configuredGuildId = this.validateSnowflake(process.env.DISCORD_GUILD_ID, 'DISCORD_GUILD_ID');
     const configuredChannelId = this.validateSnowflake(process.env.DISCORD_VOICE_CHANNEL_ID, 'DISCORD_VOICE_CHANNEL_ID');
     this.validateSnowflake(guildId, 'requested guild ID');
@@ -357,6 +384,18 @@ class DiscordVoiceService extends EventEmitter {
       timestamp: new Date().toISOString(),
     }));
     const current = getVoiceConnection(configuredGuildId);
+    if (current && current.state.status !== VoiceConnectionStatus.Destroyed &&
+        current.joinConfig?.channelId === channel.id) {
+      this.connection = current;
+      this.connection.subscribe(this.player);
+      current.on('error', error => this.logError('voice_connection', error, {
+        guildId: configuredGuildId, channelId: configuredChannelId,
+      }));
+      if (current.state.status !== VoiceConnectionStatus.Ready) {
+        await entersState(current, VoiceConnectionStatus.Ready, 30_000);
+      }
+      return channel;
+    }
     if (current) {
       this.stopListening();
       current.destroy();
@@ -369,6 +408,9 @@ class DiscordVoiceService extends EventEmitter {
       selfMute: false,
     });
     this.connection.subscribe(this.player);
+    this.connection.on('error', error => this.logError('voice_connection', error, {
+      guildId: configuredGuildId, channelId: configuredChannelId,
+    }));
     this.connection.on('stateChange', (oldState, newState) => {
       console.info('[discord-voice]', JSON.stringify({
         event: 'voice_connection_state_change',
@@ -382,7 +424,7 @@ class DiscordVoiceService extends EventEmitter {
     this.connection.on(VoiceConnectionStatus.Disconnected, async () => {
       const connection = this.connection;
       try {
-        await Promise.race([
+        await Promise.any([
           entersState(connection, VoiceConnectionStatus.Signalling, 5_000),
           entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
         ]);
@@ -410,19 +452,74 @@ class DiscordVoiceService extends EventEmitter {
 
   async handleCommand(message) {
     if (!message || message.author?.bot || !message.guild) return;
+    if (message.guild.id !== process.env.DISCORD_GUILD_ID) return;
     if (!message.content) {
       if (!this.messageContentWarningLogged) {
         this.messageContentWarningLogged = true;
-        console.warn('[discord-voice] Received a guild message with empty content. Verify Message Content Intent is enabled in the Discord Developer Portal and authorized for this bot.');
+        console.warn('[discord-voice] Empty message content received. Enable Message Content Intent in Developer Portal > Application > Bot > Privileged Gateway Intents.');
       }
       return;
     }
-    const [command] = String(message.content).trim().split(/\s+/);
+
+    const content = String(message.content).trim();
+    const [command] = content.split(/\s+/);
     const normalizedCommand = (command || '').toLowerCase();
-    if (!['!join', '!leave', '!listen', '!stop-listening', '!voice-consent', '!voice-withdraw'].includes(normalizedCommand)) return;
-    if (message.guild.id !== process.env.DISCORD_GUILD_ID) return;
+    const isAskCommand = /^!ask(?:\s|$)/i.test(content);
+    const isMention = Boolean(this.client?.user?.id && message.mentions?.users?.has(this.client.user.id));
+    let isReplyToJarvis = false;
+    if (message.reference?.messageId) {
+      const referenced = await message.channel.messages.fetch(message.reference.messageId).catch(() => null);
+      isReplyToJarvis = Boolean(referenced?.author?.id && referenced.author.id === this.client?.user?.id);
+    }
+
+    if (isAskCommand || isMention || isReplyToJarvis) {
+      const prompt = content
+        .replace(new RegExp('<@!?' + this.client.user.id + '>', 'g'), '')
+        .replace(/^!ask(?:\s+|$)/i, '')
+        .trim() || 'Hello Jarvis. What can you help me with?';
+      try {
+        const reply = await this.generateVoiceReply(message.author.id, prompt);
+        await message.reply({
+          content: reply || 'Jarvis could not generate a response. Check the Gemini API key on the Discord voice worker.',
+          allowedMentions: { parse: [] },
+        });
+      } catch (error) {
+        this.logError('text_conversation', error, { userId: message.author.id });
+        await message.reply('Jarvis is online, but its AI response service is not configured or is temporarily unavailable.').catch(() => {});
+      }
+      return;
+    }
+
+    if (!['!join', '!leave', '!listen', '!stop-listening', '!voice-consent', '!voice-withdraw', '!voice-test', '!status'].includes(normalizedCommand)) return;
 
     try {
+      if (normalizedCommand === '!status') {
+        await message.reply([
+          'Jarvis Discord status:',
+          `Voice connection: ${this.connection?.state?.status || 'offline'}`,
+          `Listening: ${this.listening ? 'yes' : 'no'}`,
+          `AI speech: ${process.env.GEMINI_API_KEY ? 'configured' : 'missing GEMINI_API_KEY'}`,
+          `Voice channel: ${process.env.DISCORD_VOICE_CHANNEL_ID || 'not configured'}`,
+        ].join('\n'));
+        return;
+      }
+
+      if (normalizedCommand === '!voice-test') {
+        if (this.connection?.state?.status !== VoiceConnectionStatus.Ready) {
+          await message.reply('Jarvis is not connected to voice yet.').catch(() => {});
+          return;
+        }
+        if (!process.env.GEMINI_API_KEY) {
+          await message.reply('Voice output needs a valid GEMINI_API_KEY on the Discord voice worker.').catch(() => {});
+          return;
+        }
+        if (this.queue.length >= MAX_QUEUE) this.queue.shift();
+        this.queue.unshift('Jarvis voice test. I am connected and ready to talk.');
+        void this.playNext();
+        await message.reply('Voice test queued. You should hear Jarvis in the configured voice channel.');
+        return;
+      }
+
       if (normalizedCommand === '!join') {
         const channel = await this.joinChannel(
           process.env.DISCORD_GUILD_ID,
@@ -457,7 +554,7 @@ class DiscordVoiceService extends EventEmitter {
           return;
         }
         this.consentedUsers.set(message.author.id, message.member.displayName || message.author.username);
-        await message.reply('You opted in to voice transcription. Your speech will be transcribed and posted in the transcription channel. Use !voice-withdraw at any time to opt out.');
+        await message.reply('You opted in to voice transcription. Your speech will be transcribed and Jarvis will answer aloud. Use !voice-withdraw at any time to opt out.');
         return;
       }
 
@@ -488,7 +585,6 @@ class DiscordVoiceService extends EventEmitter {
       await message.reply(`Voice command failed: ${error.message}`).catch(() => {});
     }
   }
-
   async startListening(message) {
     if (this.listening) {
       await message.reply('Voice transcription is already active.');
@@ -503,15 +599,9 @@ class DiscordVoiceService extends EventEmitter {
       return;
     }
 
-    const whisperModel = path.resolve(process.env.JARVIS_WHISPER_MODEL || path.join(__dirname, '..', 'models', 'ggml-base.en.bin'));
-    const python = process.env.JARVIS_PIPER_PYTHON || 'python3';
-    const piperVoice = process.env.JARVIS_PIPER_VOICE || 'en_GB-alan-medium';
-    const piperDataDir = path.resolve(process.env.JARVIS_PIPER_DATA_DIR || path.join(__dirname, '..', 'models'));
-    await fs.access(whisperModel);
-    await fs.access(path.join(piperDataDir, `${piperVoice}.onnx`));
-    await fs.access(path.join(piperDataDir, `${piperVoice}.onnx.json`));
-    await execFileAsync(process.env.JARVIS_WHISPER_BIN || 'whisper-cli', ['--help'], { timeout: 5000, maxBuffer: 1024 * 1024 });
-    await execFileAsync(python, ['-m', 'piper_tts', '--help'], { timeout: 5000, maxBuffer: 1024 * 1024 });
+    if (!process.env.GEMINI_API_KEY?.trim()) {
+      throw new Error('Voice conversation requires a valid GEMINI_API_KEY on this Discord worker.');
+    }
     const receiver = this.connection.receiver;
     if (!receiver?.speaking) throw new Error('Discord voice receiver is unavailable');
 
@@ -631,28 +721,27 @@ class DiscordVoiceService extends EventEmitter {
   }
 
   async generateVoiceReply(userId, transcript) {
-    const apiKey = process.env.OPENAI_API_KEY || process.env.JARVIS_OPENAI_API_KEY;
-    if (!apiKey) return null;
+    const { chat } = await getGeminiClients();
     const history = this.userConversations.get(userId) || [];
-    const messages = [
-      { role: 'system', content: 'You are Jarvis, a concise conversational assistant speaking to a Discord voice participant. Respond naturally and briefly. Trading mode is paper-only. Never claim prices, order books, live market feeds, or trades are verified unless actual data is supplied. Never execute trades.' },
-      ...history,
-      { role: 'user', content: transcript },
-    ];
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: process.env.JARVIS_LLM_MODEL || 'gpt-4o-mini',
-        messages,
+    const marketContext = this.latestSignalContext
+      ? `Latest verified Jarvis paper signal: ${this.latestSignalContext}. If it is not relevant, answer the user's general question normally.`
+      : 'No verified live signal is currently available. Do not invent prices, order-book readings, signals, or trades.';
+    const response = await chat.models.generateContent({
+      model: process.env.JARVIS_GEMINI_CHAT_MODEL || 'gemini-2.5-flash',
+      contents: [
+        ...history.map(item => ({
+          role: item.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: item.content }],
+        })),
+        { role: 'user', parts: [{ text: `${marketContext}\n\nUser message: ${transcript}` }] },
+      ],
+      config: {
+        systemInstruction: 'You are Jarvis, a helpful, concise conversational assistant in a Discord voice call or text channel. Answer general questions clearly and naturally. For trading, focus on BTC 5-minute and 15-minute first, but answer about ETH, SOL, XRP, DOGE, BNB, HYPE, Gold, Silver, and Oil when asked. Trading is paper-only. Never claim live prices, order books, market feeds, signals, or trades are verified unless supplied in the latest verified context. Never execute trades or claim you did.',
         temperature: 0.4,
-        max_tokens: 350,
-      }),
-      signal: AbortSignal.timeout(45_000),
+        maxOutputTokens: 350,
+      },
     });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error?.message || 'Voice assistant request failed.');
-    const reply = String(data.choices?.[0]?.message?.content || '').trim();
+    const reply = String(response.text || '').trim();
     if (!reply) return null;
     this.userConversations.set(userId, [
       ...history,
@@ -663,23 +752,24 @@ class DiscordVoiceService extends EventEmitter {
   }
 
   async transcribeUtterance({ pcm, userId, displayName, session }) {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jarvis-whisper-'));
     const controller = new AbortController();
     this.transcriptionTasks.set(userId, controller);
     try {
-      const audioFile = path.join(tempDir, 'utterance.wav');
-      const outputPrefix = path.join(tempDir, 'transcript');
-      await fs.writeFile(audioFile, pcmToWav(pcm));
-      await execFileAsync(
-        process.env.JARVIS_WHISPER_BIN || 'whisper-cli',
-        ['-m', path.resolve(process.env.JARVIS_WHISPER_MODEL || path.join(__dirname, '..', 'models', 'ggml-base.en.bin')),
-          '-f', audioFile, '-l', 'en', '-nt', '-np', '-otxt', '-of', outputPrefix],
-        { timeout: 90_000, maxBuffer: 2 * 1024 * 1024, signal: controller.signal }
-      );
-      const transcript = (await fs.readFile(`${outputPrefix}.txt`, 'utf8')).trim();
+      const { chat } = await getGeminiClients();
+      const transcription = await chat.models.generateContent({
+        model: process.env.JARVIS_GEMINI_AUDIO_MODEL || 'gemini-2.5-flash',
+        contents: [{
+          role: 'user',
+          parts: [
+            { text: 'Transcribe this voice recording accurately. Return only the words spoken. If there is no intelligible speech, return an empty response.' },
+            { inlineData: { mimeType: 'audio/wav', data: pcmToWav(pcm).toString('base64') } },
+          ],
+        }],
+      });
+      const transcript = String(transcription.text || '').trim().slice(0, MAX_TRANSCRIPT_CHARS);
       if (!transcript || !this.listening || session !== this.listenSession || !this.consentedUsers.has(userId)) return;
       await this.transcriptChannel.send({
-        content: `**${displayName || userId}:** ${transcript.slice(0, MAX_TRANSCRIPT_CHARS)}`,
+        content: `**${displayName || userId}:** ${transcript}`,
         allowedMentions: { parse: [] },
       });
       const reply = await this.generateVoiceReply(userId, transcript);
@@ -694,10 +784,8 @@ class DiscordVoiceService extends EventEmitter {
       }
     } finally {
       if (this.transcriptionTasks.get(userId) === controller) this.transcriptionTasks.delete(userId);
-      await fs.rm(tempDir, { recursive: true, force: true });
     }
   }
-
   withdrawConsent(userId) {
     this.consentedUsers.delete(userId);
     this.userConversations.delete(userId);
@@ -730,8 +818,18 @@ class DiscordVoiceService extends EventEmitter {
     }
     if (this.seen.has(announcement.key)) return false;
     this.seen.set(announcement.key, now);
+    this.latestSignalContext = announcement.message;
+    if (process.env.DISCORD_ALERT_CHANNEL_ID && this.client) {
+      void this.client.channels.fetch(process.env.DISCORD_ALERT_CHANNEL_ID)
+        .then(channel => channel?.send({
+          content: announcement.message,
+          allowedMentions: { parse: [] },
+        }))
+        .catch(error => this.logError('market_text_notification', error, { signalKey: announcement.key }));
+    }
     if (this.queue.length >= MAX_QUEUE) this.queue.shift();
-    this.queue.push(announcement.message);
+    if (announcement.priority > 0) this.queue.unshift(announcement.message);
+    else this.queue.push(announcement.message);
     void this.playNext();
     return true;
   }
@@ -752,12 +850,31 @@ class DiscordVoiceService extends EventEmitter {
     try {
       tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jarvis-piper-'));
       const audioFile = path.join(tempDir, 'speech.wav');
-      const python = process.env.JARVIS_PIPER_PYTHON || 'python3';
-      const voice = process.env.JARVIS_PIPER_VOICE || 'en_GB-alan-medium';
-      const dataDir = path.resolve(process.env.JARVIS_PIPER_DATA_DIR || path.join(__dirname, '..', 'models'));
-      await execFileAsync(python, [
-        '-m', 'piper_tts', '-m', voice, '--data-dir', dataDir, '-f', audioFile, '--', text,
-      ], { timeout: 60_000, maxBuffer: 1024 * 1024 });
+      const { tts } = await getGeminiClients();
+      const speech = await tts.models.generateContent({
+        model: process.env.JARVIS_GEMINI_TTS_MODEL || 'gemini-3.8-flash-lite-tts',
+        contents: [{
+          role: 'user',
+          parts: [{
+            text,
+            speechMetadata: { style: 'Calm, clear British gentleman speaking naturally at a steady conversational pace.' },
+          }],
+        }],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: process.env.JARVIS_GEMINI_TTS_VOICE || 'Charon' } } },
+        },
+      });
+      const audioPart = speech.candidates?.[0]?.content?.parts?.find(part => part.inlineData?.data);
+      if (!audioPart?.inlineData?.data) throw new Error('Gemini speech generation returned no audio.');
+      const mimeType = String(audioPart.inlineData.mimeType || 'audio/pcm;rate=24000').toLowerCase();
+      const audioBytes = Buffer.from(audioPart.inlineData.data, 'base64');
+      if (mimeType.includes('wav')) await fs.writeFile(audioFile, audioBytes);
+      else {
+        const sampleRate = Number(mimeType.match(/rate=(\\d+)/)?.[1] || 24_000);
+        const channels = /stereo|channels=2/.test(mimeType) ? 2 : 1;
+        await fs.writeFile(audioFile, pcmToWav(audioBytes, sampleRate, channels));
+      }
       if (!this.connection || !this.player) {
         await fs.rm(tempDir, { recursive: true, force: true });
         this.busy = false;

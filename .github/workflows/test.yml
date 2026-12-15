@@ -28,4 +28,4 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run historical market importer tests
-        run: python -m unittest test/test_market_ingest.py
+        run: python test/test_market_ingest.py

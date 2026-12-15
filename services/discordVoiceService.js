@@ -510,6 +510,8 @@ class DiscordVoiceService extends EventEmitter {
       throw error;
     }
     this.reconnectAttempts = 0;
+    // Resume announcements that arrived while the Discord transport was reconnecting.
+    void this.playNext();
     return channel;
   }
 
@@ -546,6 +548,22 @@ class DiscordVoiceService extends EventEmitter {
     } finally {
       this.marketPollBusy = false;
     }
+  }
+
+  recoverFromVoiceError(error) {
+    this.logError('voice_transport_recovery', error);
+    this.stopListening();
+    const failedConnection = this.connection;
+    this.connection = null;
+    if (failedConnection) {
+      try { failedConnection.destroy(); } catch (destroyError) {
+        this.logError('voice_transport_destroy', destroyError);
+      }
+    }
+    this.busy = false;
+    this.player?.stop(true);
+    this.removeCurrentAudio();
+    this.scheduleReconnect();
   }
 
   scheduleReconnect() {
@@ -609,6 +627,21 @@ class DiscordVoiceService extends EventEmitter {
       return;
     }
 
+    if (normalizedCommand === '!help') {
+      await message.reply([
+        '**Jarvis commands**',
+        '`!status` — connection and AI readiness.',
+        '`!voice-test` — test spoken output.',
+        '`!listen` — moderator starts consent-based voice conversation.',
+        '`!voice-consent` — opt in while connected to the voice channel.',
+        '`!voice-withdraw` — stop processing your speech.',
+        '`!stop-listening` — moderator stops the session.',
+        '`!ask your question` or mention Jarvis — text conversation.',
+        'Confirmed 5m and 15m paper signals are announced when the market feed is available.',
+      ].join('\\n'), { allowedMentions: { parse: [] } });
+      return;
+    }
+
     if (!['!join', '!leave', '!listen', '!stop-listening', '!voice-consent', '!voice-withdraw', '!voice-test', '!status'].includes(normalizedCommand)) return;
 
     try {
@@ -618,7 +651,10 @@ class DiscordVoiceService extends EventEmitter {
           `Voice connection: ${this.connection?.state?.status || 'offline'}`,
           `Listening: ${this.listening ? 'yes' : 'no'}`,
           `AI speech: ${process.env.GEMINI_API_KEY ? 'configured' : 'missing GEMINI_API_KEY'}`,
+          `Queued announcements: ${this.queue.length}`,
           `Voice channel: ${process.env.DISCORD_VOICE_CHANNEL_ID || 'not configured'}`,
+          'Voice conversation: moderator runs !listen, each speaker runs !voice-consent, then speaks.',
+          'Text conversation: mention Jarvis or use !ask your question.',
         ].join('\n'));
         return;
       }
@@ -964,7 +1000,8 @@ class DiscordVoiceService extends EventEmitter {
   }
 
   async playNext() {
-    if (this.busy || !this.player || !this.connection || !this.queue.length) return;
+    if (this.busy || !this.player || !this.connection ||
+        this.connection.state.status !== VoiceConnectionStatus.Ready || !this.queue.length) return;
     const text = this.queue.shift();
     this.busy = true;
     let tempDir;

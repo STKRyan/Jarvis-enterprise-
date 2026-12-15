@@ -1,7 +1,6 @@
 "use strict";
 
 const { Pool } = require("pg");
-
 let pool;
 
 function getPool() {
@@ -20,9 +19,9 @@ function getPool() {
     connectionTimeoutMillis: 10_000,
     statement_timeout: 15_000
   });
-  pool.on("error", error => {
-    console.error("[email-auth] PostgreSQL pool error:", String(error?.message || "unknown").slice(0, 300));
-  });
+  pool.on("error", error => console.error(
+    "[email-auth] PostgreSQL pool error:", String(error?.message || "unknown").slice(0, 300)
+  ));
   return pool;
 }
 
@@ -30,8 +29,8 @@ async function query(text, values) {
   return getPool().query(text, values);
 }
 
-async function withTransaction(work) {
-  const client = await getPool().connect();
+async function withTransaction(work, poolOverride) {
+  const client = await (poolOverride || getPool()).connect();
   try {
     await client.query("BEGIN");
     const result = await work(client);

@@ -61,7 +61,28 @@ app.get("/health", (req, res) => {
   });
 });
 
-// Start server
-app.listen(PORT, "0.0.0.0", () => {
+// Start server and gracefully release the Discord Gateway/voice connection on deploys.
+const httpServer = app.listen(PORT, "0.0.0.0", () => {
   console.log(`JARVIS Enterprises running on port ${PORT}`);
 });
+
+let shuttingDown = false;
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[shutdown] ${signal}: closing Discord voice and HTTP server.`);
+  const forceExit = setTimeout(() => process.exit(1), 25_000);
+  forceExit.unref();
+  try {
+    await discordVoice.stop();
+  } catch (error) {
+    console.error('[shutdown] Discord voice cleanup failed:', String(error?.message || error).slice(0, 300));
+  }
+  httpServer.close(() => {
+    clearTimeout(forceExit);
+    process.exit(0);
+  });
+}
+
+process.once('SIGTERM', () => { void shutdown('SIGTERM'); });
+process.once('SIGINT', () => { void shutdown('SIGINT'); });

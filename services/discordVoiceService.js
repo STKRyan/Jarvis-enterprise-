@@ -196,6 +196,8 @@ class DiscordVoiceService extends EventEmitter {
     super();
     this.client = null;
     this.connection = null;
+    this.activeGuildId = null;
+    this.activeChannelId = null;
     this.player = null;
     this.queue = [];
     this.seen = new Map();
@@ -225,11 +227,12 @@ class DiscordVoiceService extends EventEmitter {
     this.messageHandler = message => { void this.handleCommand(message); };
     this.speakingHandler = userId => this.handleSpeaking(userId);
     this.voiceStateHandler = (oldState, newState) => {
-      if (this.listening && newState.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID) {
+      if (this.listening && oldState.channelId === this.activeChannelId &&
+          newState.channelId !== this.activeChannelId) {
         this.withdrawConsent(oldState.id);
       }
       if (newState.id === this.client?.user?.id &&
-          newState.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID &&
+          newState.channelId !== this.activeChannelId &&
           this.started && this.autoJoinEnabled) {
         this.waitingForExistingSession = false;
         this.scheduleReconnect();
@@ -393,6 +396,8 @@ class DiscordVoiceService extends EventEmitter {
       this.connection = current;
       if (current.state.status !== VoiceConnectionStatus.Ready) await entersState(current, VoiceConnectionStatus.Ready, 15_000);
       current.subscribe(this.player);
+      this.activeGuildId = guildId;
+      this.activeChannelId = channelId;
       this.autoJoinEnabled = false;
       return channel;
     }
@@ -427,6 +432,8 @@ class DiscordVoiceService extends EventEmitter {
       }));
     });
     await entersState(activeConnection, VoiceConnectionStatus.Ready, 30_000);
+    this.activeGuildId = guildId;
+    this.activeChannelId = channelId;
     this.autoJoinEnabled = false;
     this.reconnectAttempts = 0;
     void this.playNext();
@@ -462,6 +469,8 @@ class DiscordVoiceService extends EventEmitter {
     this.stopListening();
     const connection = this.connection;
     this.connection = null;
+    this.activeGuildId = null;
+    this.activeChannelId = null;
     if (connection && connection.state.status !== VoiceConnectionStatus.Destroyed) connection.destroy();
     return true;
   }
@@ -481,8 +490,8 @@ class DiscordVoiceService extends EventEmitter {
       connected: Boolean(this.client?.isReady()),
       botTag: this.client?.user?.tag || null,
       voiceState: this.connection?.state?.status || 'disconnected',
-      guildId: this.connection?.joinConfig?.guildId || null,
-      channelId: this.connection?.joinConfig?.channelId || null,
+      guildId: this.connection?.joinConfig?.guildId || this.activeGuildId || null,
+      channelId: this.connection?.joinConfig?.channelId || this.activeChannelId || null,
       listening: this.listening,
       queuedSpeech: this.queue.length,
     };
@@ -564,7 +573,7 @@ class DiscordVoiceService extends EventEmitter {
   async handleCommand(message) {
     if (this.waitingForExistingSession) return;
     if (!message || message.author?.bot || !message.guild) return;
-    if (message.guild.id !== process.env.DISCORD_GUILD_ID) return;
+    if (!this.client?.guilds?.cache?.has(message.guild.id)) return;
     if (!message.content) {
       if (!this.messageContentWarningLogged) {
         this.messageContentWarningLogged = true;
@@ -680,7 +689,7 @@ class DiscordVoiceService extends EventEmitter {
           await message.reply('Transcription is not active. Ask a moderator to start it with !listen.');
           return;
         }
-        if (message.member?.voice?.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID) {
+        if (message.member?.voice?.channelId !== this.activeChannelId) {
           await message.reply('Join the configured voice channel before opting in.');
           return;
         }
@@ -726,7 +735,7 @@ class DiscordVoiceService extends EventEmitter {
       await message.reply('Join the configured voice channel with !join before starting transcription.');
       return;
     }
-    if (message.member?.voice?.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID) {
+    if (message.member?.voice?.channelId !== this.activeChannelId) {
       await message.reply('Join the configured voice channel before starting transcription.');
       return;
     }

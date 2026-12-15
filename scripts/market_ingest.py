@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Idempotent public Kalshi/Polymarket history importer for SQLite or DuckDB."""
-import argparse, datetime as dt, json, logging, os, re, sqlite3, time, urllib.parse, urllib.request, urllib.error, sys
+import argparse, datetime as dt, email.utils, json, logging, os, re, sqlite3, time, urllib.parse, urllib.request, urllib.error, sys
 
 ASSETS = {
  "BTC": ("bitcoin","btc"), "ETH": ("ethereum","ether","eth"), "SOL": ("solana","sol"),
@@ -22,7 +22,17 @@ def get_json(url):
             with urllib.request.urlopen(req,timeout=25) as r: return json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
             if e.code not in (408,429,500,502,503,504) or attempt==3: raise
-            time.sleep(1.5**attempt)
+            retry_after=e.headers.get("Retry-After") if e.headers else None
+            delay=None
+            if retry_after:
+                try: delay=float(retry_after)
+                except ValueError:
+                    try:
+                        retry_at=email.utils.parsedate_to_datetime(retry_after)
+                        if retry_at.tzinfo is None: retry_at=retry_at.replace(tzinfo=dt.timezone.utc)
+                        delay=(retry_at-dt.datetime.now(dt.timezone.utc)).total_seconds()
+                    except (TypeError,ValueError,OverflowError): delay=None
+            time.sleep(max(0,min(60,delay if delay is not None else 1.5**attempt)))
         except (urllib.error.URLError,TimeoutError,json.JSONDecodeError):
             if attempt==3: raise
             time.sleep(1.5**attempt)
@@ -70,7 +80,7 @@ class Store:
           provider VARCHAR, asset VARCHAR, market_id VARCHAR, token_id VARCHAR DEFAULT '',
           market_title VARCHAR, observed_at TIMESTAMP, interval_minutes INTEGER,
           implied_probability DOUBLE, raw_price DOUBLE, metadata_json VARCHAR,
-          PRIMARY KEY(provider,market_id,token_id,observed_at))""")
+          PRIMARY KEY(provider,market_id,token_id,observed_at,interval_minutes))""")
         self.db.execute("""CREATE TABLE IF NOT EXISTS market_ingest_runs(
           run_id VARCHAR PRIMARY KEY, provider VARCHAR, asset VARCHAR, started_at TIMESTAMP,
           finished_at TIMESTAMP, rows_written BIGINT, status VARCHAR, error VARCHAR)""")
@@ -81,7 +91,7 @@ class Store:
                   (provider,asset,market_id,token_id,market_title,observed_at,interval_minutes,
                    implied_probability,raw_price,metadata_json)
                   VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                  ON CONFLICT(provider,market_id,token_id,observed_at) DO NOTHING""",row)
+                  ON CONFLICT(provider,market_id,token_id,observed_at,interval_minutes) DO NOTHING""",row)
                 inserted=cur.rowcount
             self.db.commit()
             return int(inserted)
@@ -185,12 +195,22 @@ def poly_markets(asset):
             offset+=len(batch); time.sleep(.08)
     return list(found.values())
 
-def tokens(m):
+def token_outcomes(m):
+    """Pair each CLOB token with its Gamma outcome label by array position."""
     raw=m.get("clobTokenIds") or m.get("clob_token_ids") or []
+    outcomes=m.get("outcomes") or []
     if isinstance(raw,str):
         try: raw=json.loads(raw)
         except json.JSONDecodeError: raw=[raw]
-    return [str(x) for x in raw if x]
+    if isinstance(outcomes,str):
+        try: outcomes=json.loads(outcomes)
+        except json.JSONDecodeError: outcomes=[]
+    if not isinstance(outcomes,list): outcomes=[]
+    return [(str(token),str(outcomes[i]) if i<len(outcomes) else "outcome_"+str(i),i)
+            for i,token in enumerate(raw) if token]
+
+def tokens(m):
+    return [token for token,_,_ in token_outcomes(m)]
 
 def poly_points(payload):
     """Normalize Data API v2 envelopes without assuming the legacy CLOB shape."""
@@ -230,14 +250,15 @@ def ingest_poly(store,asset,start,end,fidelity):
     count=0
     for m in poly_markets(asset):
         mid=str(m.get("conditionId") or m.get("id")); title=str(m.get("question") or m.get("title") or "")
-        for token in tokens(m):
+        for token,outcome,outcome_index in token_outcomes(m):
             for point in poly_history(token,start,end,fidelity):
                 raw=point.get("price",point.get("p"))
                 ts=point.get("timestamp",point.get("t",point.get("ts")))
                 p=probability(raw)
                 if p is None or ts is None: continue
                 stamp=dt.datetime.fromtimestamp(int(ts),dt.timezone.utc).replace(tzinfo=None)
-                count+=store.insert(("polymarket",asset,mid,token,title,stamp,fidelity,p,float(raw),json.dumps({"market":m},default=str)))
+                metadata={"market":m,"outcome":outcome,"outcome_index":outcome_index}
+                count+=store.insert(("polymarket",asset,mid,token,title,stamp,fidelity,p,float(raw),json.dumps(metadata,default=str)))
     return count
 
 def main(argv=None):

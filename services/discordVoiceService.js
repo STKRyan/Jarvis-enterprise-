@@ -365,132 +365,47 @@ class DiscordVoiceService extends EventEmitter {
   async joinChannelOnce(guildId, channelId) {
     this.validateSnowflake(guildId, 'requested guild ID');
     this.validateSnowflake(channelId, 'requested voice channel ID');
-    this.validateSnowflake(guildId, 'requested guild ID');
-    this.validateSnowflake(channelId, 'requested voice channel ID');
-
     if (!this.client?.user || this.client.user.id !== EXPECTED_APPLICATION_ID) {
-      throw new Error('Join rejected: authenticated bot identity has not been verified');
-    }
-
-      idCheck.validation = 'failed_bot_identity';
-      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
-      throw new Error('Join rejected: authenticated bot identity has not been verified');
+      throw new Error('Discord bot is not connected or its identity has not been verified');
     }
 
     const guild = await this.client.guilds.fetch(guildId);
-    if (guild.id !== guildId) {
-      idCheck.validation = 'failed_fetched_guild_mismatch';
-      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck, fetchedGuildId: guild?.id || null }));
-      throw new Error('Fetched guild does not match DISCORD_GUILD_ID');
-    }
+    if (!guild || guild.id !== guildId) throw new Error('Discord server could not be verified');
     const channel = await guild.channels.fetch(channelId);
-    idCheck.fetchedChannelId = channel?.id || null;
-    idCheck.fetchedChannelGuildId = channel?.guildId || null;
     if (!channel || ![ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type)) {
-      idCheck.validation = 'failed_channel_missing_or_not_voice';
-      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
-      throw new Error('Configured target is missing or is not a voice or stage channel');
+      throw new Error('Select a voice or stage channel that the bot can access');
     }
-    if (channel.guildId !== guildId) {
-      idCheck.validation = 'failed_channel_wrong_guild';
-      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
-      throw new Error('Configured voice channel does not belong to DISCORD_GUILD_ID');
-    }
-    idCheck.validation = 'passed';
-    console.info('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
+    if (channel.guildId !== guildId) throw new Error('Selected channel does not belong to the selected server');
 
     const botMember = guild.members.me || await guild.members.fetch(this.client.user.id);
     const permissions = channel.permissionsFor(botMember);
-    const isAdministrator = botMember.permissions.has(PermissionFlagsBits.Administrator);
-    const requiredPermissions = [
+    const required = [
       ['ViewChannel', PermissionFlagsBits.ViewChannel],
       ['Connect', PermissionFlagsBits.Connect],
       ['Speak', PermissionFlagsBits.Speak],
     ];
-    const missingPermissions = permissions
-      ? requiredPermissions
-          .filter(([, flag]) => !permissions.has(flag))
-          .map(([name]) => name)
-      : requiredPermissions.map(([name]) => name);
+    const missing = permissions ? required.filter(([, flag]) => !permissions.has(flag)).map(([name]) => name) : required.map(([name]) => name);
+    if (missing.length) throw new Error('Discord channel permissions missing for the bot: ' + missing.join(', '));
 
-    // Log the actual effective channel permissions immediately before the voice
-    // connection attempt. Administrator should normally bypass channel overwrites;
-    // if it is true but a permission is still missing, retain the full evidence.
-    console.info('[discord-voice]', JSON.stringify({
-      event: 'voice_permission_audit',
-      guildId: guildId,
-      channelId: channelId,
-      channelName: channel.name,
-      botId: botMember.id,
-      applicationId: this.client.application?.id || EXPECTED_APPLICATION_ID,
-      isAdministrator,
-      effectivePermissions: permissions?.toArray() || [],
-      requiredPermissions: requiredPermissions.map(([name]) => name),
-      missingPermissions,
-      status: missingPermissions.length === 0 ? 'PASS' : 'FAIL',
-      timestamp: new Date().toISOString(),
-    }));
-
-    if (!permissions) {
-      const error = new Error('Could not resolve the bot member permissions for the configured voice channel');
-      this.logError('channel_permission_check', error, {
-        guildId: guildId,
-        channelId: channelId,
-        isAdministrator,
-        missingPermissions,
-      });
-      throw error;
-    }
-    if (missingPermissions.length) {
-      const error = new Error(`Bot is missing effective channel permissions: ${missingPermissions.join(', ')}`);
-      this.logError('channel_permission_check', error, {
-        guildId: guildId,
-        channelId: channelId,
-        isAdministrator,
-        effectivePermissions: permissions.toArray(),
-        missingPermissions,
-      });
-      throw error;
-    }
-
-    console.info('[discord-voice]', JSON.stringify({
-      event: 'voice_join_attempt',
-      channelId,
-      requestedChannelId: channelId,
-      fetchedChannelId: channel.id,
-      guildId: guild.id,
-      botId: this.client.user.id,
-      validation: 'passed',
-      permissions: { viewChannel: true, connect: true, speak: true },
-      timestamp: new Date().toISOString(),
-    }));
-    const current = getVoiceConnection(guildId);
+    const current = this.connection || getVoiceConnection(guildId);
     if (current && current.state.status !== VoiceConnectionStatus.Destroyed &&
-        current.joinConfig?.channelId === channel.id) {
+        current.joinConfig?.guildId === guildId && current.joinConfig?.channelId === channelId) {
       this.connection = current;
-      current.on('error', error => {
-        this.logError('voice_connection', error, { guildId: guildId, channelId: channelId });
-        if (current.state.status !== VoiceConnectionStatus.Ready) this.scheduleReconnect();
-      });
-      try {
-        if (current.state.status !== VoiceConnectionStatus.Ready) {
-          await entersState(current, VoiceConnectionStatus.Ready, 12_000);
-        }
-        current.subscribe(this.player);
-        this.reconnectAttempts = 0;
-        return channel;
-      } catch (error) {
-        this.logError('existing_voice_connection_not_ready', error, {
-          guildId: guildId, channelId: channelId,
-        });
-        current.destroy();
-        if (this.connection === current) this.connection = null;
-      }
+      if (current.state.status !== VoiceConnectionStatus.Ready) await entersState(current, VoiceConnectionStatus.Ready, 15_000);
+      current.subscribe(this.player);
+      this.autoJoinEnabled = false;
+      return channel;
     }
-    if (current && current.state.status !== VoiceConnectionStatus.Destroyed) {
-      this.stopListening();
-      current.destroy();
+
+    this.stopListening();
+    if (current && current.state.status !== VoiceConnectionStatus.Destroyed) current.destroy();
+    // This bot identity can only occupy one voice channel at a time. Destroy any
+    // prior guild connection before moving to the requested destination.
+    for (const cachedGuild of this.client.guilds.cache.values()) {
+      const existing = getVoiceConnection(cachedGuild.id);
+      if (existing && existing !== current && existing.state.status !== VoiceConnectionStatus.Destroyed) existing.destroy();
     }
+
     this.connection = joinVoiceChannel({
       channelId: channel.id,
       guildId: guild.id,
@@ -499,51 +414,78 @@ class DiscordVoiceService extends EventEmitter {
       selfMute: false,
     });
     this.connection.subscribe(this.player);
-    this.connection.on('error', error => {
-      this.logError('voice_connection', error, { guildId: guildId, channelId: channelId });
-      if (this.connection?.state?.status !== VoiceConnectionStatus.Ready) this.scheduleReconnect();
-    });
-    this.connection.on('stateChange', (oldState, newState) => {
+    const activeConnection = this.connection;
+    activeConnection.on('error', error => this.logError('voice_connection', error, { guildId, channelId }));
+    activeConnection.on('stateChange', (oldState, newState) => {
       console.info('[discord-voice]', JSON.stringify({
         event: 'voice_connection_state_change',
         from: oldState.status,
         to: newState.status,
-        guildId: guildId,
-        channelId: channelId,
+        guildId,
+        channelId,
         timestamp: new Date().toISOString(),
       }));
     });
-    this.connection.on(VoiceConnectionStatus.Disconnected, async () => {
-      const connection = this.connection;
-      try {
-        await Promise.any([
-          entersState(connection, VoiceConnectionStatus.Signalling, 5_000),
-          entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
-        ]);
-      } catch (error) {
-        this.logError('voice_disconnected', error, { guildId: guildId, channelId: channelId });
-        try { connection.destroy(); } catch (_) { /* already destroyed */ }
-        if (this.connection === connection) this.connection = null;
-        this.stopListening();
-        this.emit('disconnected');
-        this.scheduleReconnect();
-      }
-    });
-
-    try {
-      await entersState(this.connection, VoiceConnectionStatus.Ready, 30_000);
-    } catch (error) {
-      this.logError('voice_ready_timeout', error, {
-        guildId: guildId,
-        channelId: channelId,
-        connectionState: this.connection?.state?.status || null,
-      });
-      throw error;
-    }
+    await entersState(activeConnection, VoiceConnectionStatus.Ready, 30_000);
+    this.autoJoinEnabled = false;
     this.reconnectAttempts = 0;
-    // Resume announcements that arrived while the Discord transport was reconnecting.
     void this.playNext();
     return channel;
+  }
+
+  async listAvailableGuilds() {
+    if (!this.client?.isReady()) throw new Error('Discord bot is not connected yet');
+    return this.client.guilds.cache.map(guild => ({ id: guild.id, name: guild.name, icon: guild.iconURL?.({ size: 64 }) || null }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async listAvailableChannels(guildId) {
+    this.validateSnowflake(guildId, 'server ID');
+    if (!this.client?.isReady()) throw new Error('Discord bot is not connected yet');
+    const guild = await this.client.guilds.fetch(guildId);
+    const channels = await guild.channels.fetch();
+    return [...channels.values()]
+      .filter(channel => channel && [ChannelType.GuildVoice, ChannelType.GuildStageVoice, ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type))
+      .map(channel => ({
+        id: channel.id,
+        name: channel.name,
+        type: [ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type) ? 'voice' : 'text',
+        parentId: channel.parentId || null,
+      }))
+      .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
+  }
+
+  leaveVoiceChannel() {
+    this.autoJoinEnabled = false;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.stopListening();
+    const connection = this.connection;
+    this.connection = null;
+    if (connection && connection.state.status !== VoiceConnectionStatus.Destroyed) connection.destroy();
+    return true;
+  }
+
+  queueSpeech(message) {
+    const text = String(message || '').trim();
+    if (!text || text.length > MAX_SPEECH_CHARS) throw new Error('Speech text must be between 1 and ' + MAX_SPEECH_CHARS + ' characters');
+    if (!this.connection || this.connection.state.status !== VoiceConnectionStatus.Ready) throw new Error('Jarvis must join a voice channel before speaking');
+    if (this.queue.length >= MAX_QUEUE) throw new Error('Jarvis speech queue is full; try again shortly');
+    this.queue.push(text);
+    void this.playNext();
+    return { queued: true, queueLength: this.queue.length };
+  }
+
+  getVoiceStatus() {
+    return {
+      connected: Boolean(this.client?.isReady()),
+      botTag: this.client?.user?.tag || null,
+      voiceState: this.connection?.state?.status || 'disconnected',
+      guildId: this.connection?.joinConfig?.guildId || null,
+      channelId: this.connection?.joinConfig?.channelId || null,
+      listening: this.listening,
+      queuedSpeech: this.queue.length,
+    };
   }
 
   startMarketSignalPolling() {

@@ -1,4 +1,5 @@
-import importlib.util, pathlib, tempfile, unittest, datetime
+import importlib.util, pathlib, tempfile, unittest, datetime, urllib.parse
+from unittest.mock import patch
 p=pathlib.Path(__file__).resolve().parents[1]/"scripts"/"market_ingest.py"
 spec=importlib.util.spec_from_file_location("market_ingest",p)
 m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
@@ -30,6 +31,34 @@ class IngestTests(unittest.TestCase):
  def test_polymarket_v2_nested_envelope(self):
   payload={"data":{"history":[{"t":1760000000,"p":0.52}]}}
   self.assertEqual(m.poly_points(payload),payload["data"]["history"])
+ def test_polymarket_whole_life_pagination(self):
+  requested=[]
+  def fake(url):
+   query=urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+   requested.append(query)
+   if "cursor" not in query:
+    return {"data":[{"timestamp":1760000000,"price":0.6,"resolution_seconds":10800}],
+            "pagination":{"next_cursor":"page-2"}}
+   return {"data":[{"timestamp":1760000001,"price":0.7,"resolution_seconds":0}],
+           "pagination":{"next_cursor":None}}
+  with patch.object(m,"get_json",side_effect=fake), patch.object(m.time,"sleep"):
+   points=m.poly_lifetime_history("token-123",10800)
+  self.assertEqual(len(points),2)
+  self.assertEqual(requested[0]["interval"],["max"])
+  self.assertEqual(requested[0]["bucket_seconds"],["10800"])
+  self.assertNotIn("start",requested[0])
+  self.assertNotIn("end",requested[0])
+  self.assertEqual(requested[1]["cursor"],["page-2"])
+
+ def test_supported_polymarket_bucket_tiers(self):
+  self.assertEqual(m.POLY_BUCKET_SECONDS,{1:60,5:300,30:1800,180:10800,720:43200})
+
+ def test_point_resolution_is_preserved(self):
+  self.assertEqual(m.poly_interval_minutes({"resolution_seconds":300},300),5)
+  self.assertEqual(m.poly_interval_minutes({"resolution_seconds":10800},10800),180)
+  self.assertEqual(m.poly_interval_minutes({"resolution_seconds":0},10800),0)
+  self.assertEqual(m.poly_interval_minutes({},300),5)
+
  def test_chunk_caps(self):
   self.assertEqual(m.POLY_CHUNK,14*86400); self.assertLessEqual(m.KALSHI_PERIODS,5000)
 

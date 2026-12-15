@@ -19,7 +19,13 @@ class IngestTests(unittest.TestCase):
    self.assertEqual(s.insert(row),1); self.assertEqual(s.insert(row),0)
    self.assertEqual(s.db.execute("select count(*) from market_probability_history").fetchone()[0],1)
    s.close()
+ def test_polymarket_v2_data_envelope(self):
+  payload={"data":[{"timestamp":1760000000,"price":0.63}],"pagination":{"next_cursor":None}}
+  self.assertEqual(m.poly_points(payload),payload["data"])
+ def test_polymarket_v2_nested_envelope(self):
+  payload={"data":{"history":[{"t":1760000000,"p":0.52}]}}
+  self.assertEqual(m.poly_points(payload),payload["data"]["history"])
  def test_chunk_caps(self):
-  self.assertEqual(m.POLY_CHUNK,15*86400); self.assertLessEqual(m.KALSHI_PERIODS,5000)
+  self.assertEqual(m.POLY_CHUNK,14*86400); self.assertLessEqual(m.KALSHI_PERIODS,5000)
 
 if __name__=="__main__": unittest.main()

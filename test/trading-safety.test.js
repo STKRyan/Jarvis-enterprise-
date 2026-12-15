@@ -36,3 +36,10 @@ test("paper fill model accounts for spread, slippage, and fees without routing o
   assert.ok(fill.estimatedFee > 0);
   assert.throws(() => modelPaperFill({ side: "buy", quantity: 0, bid: 99, ask: 101 }), /positive/);
 });
+
+test("owner paper-call bypass skips only the call-count threshold", () => {
+  const bypassed = evaluateLiveEligibility({ ...eligible, completedPaperCalls: 0, paperThresholdBypassed: true });
+  assert.equal(bypassed.eligible, true);
+  assert.equal(evaluateLiveEligibility({ ...eligible, completedPaperCalls: 0, paperThresholdBypassed: true, pinVerified: false }).eligible, false);
+  assert.equal(evaluateLiveEligibility({ ...eligible, globalLiveTradingAvailable: false }).eligible, false);
+});

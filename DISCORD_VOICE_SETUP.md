@@ -7,6 +7,8 @@ Set these on the Jarvis web service (never commit their values):
 - `DISCORD_BOT_TOKEN`: bot token from the Discord Developer Portal.
 - `DISCORD_GUILD_ID`: server ID containing the voice channel.
 - `DISCORD_VOICE_CHANNEL_ID`: voice channel ID the bot should join.
+- `GEMINI_API_KEY`: valid Google Gemini API key for speech transcription, conversational answers, and speech generation.
+- `DISCORD_ALERT_CHANNEL_ID` (optional): text channel ID where confirmed 5m/15m paper signals are posted.
 - `JARVIS_SIGNAL_WEBHOOK_TOKEN`: long random bearer token shared with the signal-producing worker.
 - `JARVIS_WHISPER_BIN` (optional): `whisper-cli` executable path; defaults to `whisper-cli`.
 - `JARVIS_WHISPER_MODEL` (optional): Whisper model path; defaults to `models/ggml-base.en.bin`.
@@ -14,7 +16,7 @@ Set these on the Jarvis web service (never commit their values):
 - `JARVIS_PIPER_VOICE` (optional): Piper voice ID; defaults to `en_GB-alan-medium` (British English male).
 - `JARVIS_PIPER_DATA_DIR` (optional): directory containing the Piper `.onnx` model and `.onnx.json` config; defaults to `models`.
 
-The bot needs permission to view the channel, connect, and speak. Enable the Guilds and Guild Voice States intents. The service joins the configured voice channel on startup; if the credentials are absent, voice alerts remain disabled without preventing the website from starting.
+The bot needs permission to view the channel, connect, speak, and send messages in the optional alert channel. Enable Guilds, Guild Messages, Guild Voice States, and the privileged Message Content Intent in Developer Portal > Application > Bot. The service joins the configured voice channel on startup. A valid `GEMINI_API_KEY` is required for speech transcription, spoken answers, and generated voice alerts; the bot can still connect without it.
 
 ## Local speech setup
 
@@ -86,3 +88,13 @@ In the configured Discord server, users can issue commands in a text channel:
 Only opted-in participants are transcribed. Captured utterances are limited to 15 seconds, processed one at a time, and temporary WAV files are deleted after processing; transcripts are posted to the text channel where `!listen` was issued. Leaving the configured voice channel withdraws consent. Audio is decoded and transcribed on the bot host, not uploaded to a provider.
 
 The bot requires the **Message Content Intent** enabled in the Discord Developer Portal, as well as View Channel, Send Messages, Connect, and Speak permissions. The service requests the Guilds, Guild Messages, Guild Voice States, and Message Content gateway intents. Only commands from the configured `DISCORD_GUILD_ID` are handled.
+
+
+## Conversations and voice
+
+- Mention Jarvis in a server text channel, reply to one of its messages, or use `!ask your question` for a text conversation.
+- In the configured voice channel, a moderator starts transcription with `!listen`.
+- Each participant must opt in with `!voice-consent`; speech is not processed before consent. Use `!voice-withdraw` to opt out or `!stop-listening` to end the session.
+- Use `!voice-test` to test generated speech and `!status` to inspect the bot's current connection and AI configuration.
+- Confirmed, fresh paper signals on 5m and 15m are announced in voice. BTC is prioritized; other supported symbols are also accepted. If `DISCORD_ALERT_CHANNEL_ID` is set, the same signals are posted in that text channel.
+- All spoken and text answers are informational. The bot does not place or execute trades.

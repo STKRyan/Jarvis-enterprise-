@@ -7,6 +7,7 @@ const voiceAudioRoute = require("./routes/voiceAudio");
 const assistantRoute = require("./routes/assistant");
 const emailAuthRoute = require("./routes/emailAuth");
 const marketHistoryRoute = require("./routes/marketHistory");
+const ownerTradingControlRoute = require("./routes/ownerTradingControl");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -17,6 +18,7 @@ app.use(express.static(path.join(__dirname, "public")));
 // Standalone local email authentication; external Discord OAuth remains untouched.
 app.use(emailAuthRoute);
 app.use(marketHistoryRoute);
+app.use(ownerTradingControlRoute);
 
 // The trading worker posts adjudicated signal events here. This web process only
 // relays confirmed signals to Discord; it does not calculate or execute trades.

@@ -10,9 +10,9 @@ ASSETS = {
 }
 KALSHI="https://external-api.kalshi.com/trade-api/v2"
 GAMMA="https://gamma-api.polymarket.com"
-CLOB="https://clob.polymarket.com"
+POLY_DATA="https://data-api.polymarket.com"
 UA="Jarvis-Enterprise-MarketHistory/1.0"
-POLY_CHUNK=15*86400
+POLY_CHUNK=14*86400
 KALSHI_PERIODS=4500
 
 def get_json(url):
@@ -192,13 +192,38 @@ def tokens(m):
         except json.JSONDecodeError: raw=[raw]
     return [str(x) for x in raw if x]
 
+def poly_points(payload):
+    """Normalize Data API v2 envelopes without assuming the legacy CLOB shape."""
+    if isinstance(payload,list): return payload
+    if not isinstance(payload,dict): return []
+    data=payload.get("data",payload)
+    if isinstance(data,list): return data
+    if isinstance(data,dict):
+        for key in ("history","points","prices","results"):
+            if isinstance(data.get(key),list): return data[key]
+    for key in ("history","points","prices","results"):
+        if isinstance(payload.get(key),list): return payload[key]
+    return []
+
 def poly_history(token,start,end,fidelity):
-    out=[]; cursor=start
-    while cursor<end:
-        stop=min(end,cursor+POLY_CHUNK)
-        q=urllib.parse.urlencode({"market":token,"startTs":cursor,"endTs":stop,"fidelity":fidelity})
-        out.extend(items(get_json(CLOB+"/prices-history?"+q),"history"))
-        cursor=stop+1; time.sleep(.08)
+    out=[]; window_start=start
+    bucket_seconds=max(60,min(86400,int(fidelity)*60))
+    while window_start<end:
+        window_end=min(end,window_start+POLY_CHUNK)
+        cursor=None; seen=set()
+        while True:
+            params={"token_id":token,"start":window_start,"end":window_end,
+                    "bucket_seconds":bucket_seconds,"limit":10000}
+            if cursor: params["cursor"]=cursor
+            payload=get_json(POLY_DATA+"/v2/prices-history?"+urllib.parse.urlencode(params))
+            out.extend(poly_points(payload))
+            pagination=payload.get("pagination",{}) if isinstance(payload,dict) else {}
+            next_cursor=(pagination.get("next_cursor") if isinstance(pagination,dict) else None) or (payload.get("next_cursor") if isinstance(payload,dict) else None)
+            if not next_cursor: break
+            if next_cursor in seen: raise RuntimeError("Polymarket pagination cursor repeated; stopping to prevent duplicate-page loop")
+            seen.add(next_cursor); cursor=next_cursor
+            time.sleep(.08)
+        window_start=window_end+1; time.sleep(.08)
     return out
 
 def ingest_poly(store,asset,start,end,fidelity):
@@ -207,10 +232,12 @@ def ingest_poly(store,asset,start,end,fidelity):
         mid=str(m.get("conditionId") or m.get("id")); title=str(m.get("question") or m.get("title") or "")
         for token in tokens(m):
             for point in poly_history(token,start,end,fidelity):
-                p=probability(point.get("p")); ts=point.get("t")
+                raw=point.get("price",point.get("p"))
+                ts=point.get("timestamp",point.get("t",point.get("ts")))
+                p=probability(raw)
                 if p is None or ts is None: continue
                 stamp=dt.datetime.fromtimestamp(int(ts),dt.timezone.utc).replace(tzinfo=None)
-                count+=store.insert(("polymarket",asset,mid,token,title,stamp,fidelity,p,float(point["p"]),json.dumps({"market":m},default=str)))
+                count+=store.insert(("polymarket",asset,mid,token,title,stamp,fidelity,p,float(raw),json.dumps({"market":m},default=str)))
     return count
 
 def main(argv=None):
@@ -221,7 +248,7 @@ def main(argv=None):
     ap.add_argument("--providers",nargs="+",choices=("kalshi","polymarket"),default=["kalshi","polymarket"])
     ap.add_argument("--start"); ap.add_argument("--end")
     ap.add_argument("--interval",type=int,choices=(1,60,1440),default=60)
-    ap.add_argument("--fidelity",type=int,default=60)
+    ap.add_argument("--fidelity",type=int,choices=(1,5,15,60,1440),default=5,help="Polymarket Data API v2 bucket size in minutes (1m best for recent data; 5m is a broader backfill default)")
     ap.add_argument("--dry-run",action="store_true"); ap.add_argument("--verbose",action="store_true")
     a=ap.parse_args(argv); logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO)
     end=epoch(a.end,dt.datetime.now(dt.timezone.utc)); start=epoch(a.start,dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=30))

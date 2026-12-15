@@ -102,7 +102,7 @@ async function getGeminiClients() {
 
 async function requestJarvisApi(route, payload) {
   const baseUrl = (process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com').replace(/\/+$/, '');
-  const token = process.env.VOICE_SERVICE_TOKEN || process.env.JARVIS_WORKER_SHARED_TOKEN;
+  const token = process.env.JARVIS_WORKER_SHARED_TOKEN || process.env.VOICE_SERVICE_TOKEN;
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
   if (token) headers.Authorization = 'Bearer ' + token;
   const response = await fetch(baseUrl + route, {
@@ -685,7 +685,7 @@ class DiscordVoiceService extends EventEmitter {
           'Jarvis Discord status:',
           `Voice connection: ${this.connection?.state?.status || 'offline'}`,
           `Listening: ${this.listening ? 'yes' : 'no'}`,
-          `AI speech: ${process.env.GEMINI_API_KEY ? 'direct Gemini configured' : process.env.VOICE_SERVICE_TOKEN ? 'remote Jarvis API configured' : 'missing AI key/token'}`,
+          `AI speech: ${process.env.GEMINI_API_KEY ? 'direct Gemini configured' : (process.env.JARVIS_WORKER_SHARED_TOKEN || process.env.VOICE_SERVICE_TOKEN) ? 'remote Jarvis API configured' : 'missing AI key/token'}`,
           `Queued announcements: ${this.queue.length}`,
           `Voice channel: ${process.env.DISCORD_VOICE_CHANNEL_ID || 'not configured'}`,
           'Voice conversation: moderator runs !listen, each speaker runs !voice-consent, then speaks.',
@@ -699,7 +699,7 @@ class DiscordVoiceService extends EventEmitter {
           await message.reply('Jarvis is not connected to voice yet.').catch(() => {});
           return;
         }
-        if (!process.env.GEMINI_API_KEY && !process.env.VOICE_SERVICE_TOKEN) {
+        if (!process.env.GEMINI_API_KEY && !process.env.JARVIS_WORKER_SHARED_TOKEN && !process.env.VOICE_SERVICE_TOKEN) {
           await message.reply('Voice output needs GEMINI_API_KEY or VOICE_SERVICE_TOKEN linked to the Jarvis AI web service.').catch(() => {});
           return;
         }
@@ -791,7 +791,7 @@ class DiscordVoiceService extends EventEmitter {
       return;
     }
 
-    if (!process.env.GEMINI_API_KEY?.trim() && !process.env.VOICE_SERVICE_TOKEN?.trim()) {
+    if (!process.env.GEMINI_API_KEY?.trim() && !process.env.JARVIS_WORKER_SHARED_TOKEN?.trim() && !process.env.VOICE_SERVICE_TOKEN?.trim()) {
       throw new Error('Voice conversation requires GEMINI_API_KEY or VOICE_SERVICE_TOKEN linked to the Jarvis AI web service.');
     }
     const receiver = this.connection.receiver;

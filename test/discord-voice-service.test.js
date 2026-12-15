@@ -63,3 +63,16 @@ test('downsamples 48 kHz stereo PCM to 16 kHz mono without changing average ampl
 test('rejects malformed Discord stereo PCM before transcription', () => {
   assert.throws(() => downsample48kStereoTo16kMono(Buffer.alloc(3)), /stereo PCM/);
 });
+
+const { marketScanToSignal } = require('../services/discordVoiceService');
+
+test('market scan only produces Discord signals from explicitly verified feeds', () => {
+  const market = { symbol: 'BTC', call: 'BUY', score: 85, price: 65000, source: 'verified' };
+  assert.equal(marketScanToSignal({ ...market, source: 'simulation' }, '5m'), null);
+  assert.equal(marketScanToSignal({ ...market, source: 'unavailable' }, '5m'), null);
+  const signal = marketScanToSignal(market, '5m');
+  assert.equal(signal.asset, 'BTC');
+  assert.equal(signal.paper_only, true);
+  assert.equal(signal.confirmed, true);
+  assert.equal(marketScanToSignal(market, '1m'), null);
+});

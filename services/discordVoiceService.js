@@ -179,6 +179,7 @@ class DiscordVoiceService extends EventEmitter {
     this.processingTranscription = false;
     this.joinInFlight = null;
     this.latestSignalContext = null;
+    this.waitingForExistingSession = false;
     this.autoJoinEnabled = true;
     this.reconnectTimer = null;
     this.reconnectAttempts = 0;
@@ -196,6 +197,7 @@ class DiscordVoiceService extends EventEmitter {
       if (newState.id === this.client?.user?.id &&
           newState.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID &&
           this.started && this.autoJoinEnabled) {
+        this.waitingForExistingSession = false;
         this.scheduleReconnect();
       }
     };
@@ -283,9 +285,25 @@ class DiscordVoiceService extends EventEmitter {
 
       // Mention-based chat and text commands require Message Content Intent; verify it in the Developer Portal.
 
+      // During Render rolling deploys, the old worker can briefly remain in voice.
+      // A new instance must not create a second voice session for the same bot user.
+      const cachedVoiceChannel = guild.voiceStates.cache.get(this.client.user.id)?.channelId || null;
+      let existingVoiceChannel = cachedVoiceChannel;
+      if (!existingVoiceChannel) {
+        const botMember = await guild.members.fetch(this.client.user.id).catch(() => null);
+        existingVoiceChannel = botMember?.voice?.channelId || null;
+      }
+
       this.started = true;
       this.autoJoinEnabled = true;
+      if (existingVoiceChannel) {
+        this.waitingForExistingSession = true;
+        console.warn('[discord-voice] Existing bot voice session detected; this instance will wait until it disconnects before taking ownership.');
+        return true;
+      }
+
       await this.joinChannel(DISCORD_GUILD_ID, DISCORD_VOICE_CHANNEL_ID);
+      this.waitingForExistingSession = false;
       this.reconnectAttempts = 0;
       this.startMarketSignalPolling();
       this.emit('ready');
@@ -597,6 +615,7 @@ class DiscordVoiceService extends EventEmitter {
       if (!this.started || !this.autoJoinEnabled) return;
       try {
         await this.joinChannel(process.env.DISCORD_GUILD_ID, process.env.DISCORD_VOICE_CHANNEL_ID);
+        this.waitingForExistingSession = false;
         this.reconnectAttempts = 0;
         this.startMarketSignalPolling();
         void this.playNext();
@@ -610,6 +629,7 @@ class DiscordVoiceService extends EventEmitter {
   }
 
   async handleCommand(message) {
+    if (this.waitingForExistingSession) return;
     if (!message || message.author?.bot || !message.guild) return;
     if (message.guild.id !== process.env.DISCORD_GUILD_ID) return;
     if (!message.content) {
@@ -971,6 +991,7 @@ class DiscordVoiceService extends EventEmitter {
   }
 
   publishSignal(signal) {
+    if (this.waitingForExistingSession) return false;
     const announcement = toAnnouncement(signal);
     if (!announcement) return false;
     const now = Date.now();

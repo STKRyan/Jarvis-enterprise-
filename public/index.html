@@ -193,6 +193,15 @@
             .metrics { gap: .5rem; flex-wrap: wrap; font-size: .68rem; }
         }
 
+    
+        #discordCommandCenter[hidden] { display: none !important; }
+        #discordCommandCenter { position: fixed; z-index: 50; inset: 5vh 4vw; overflow: auto; padding: 1.25rem; background: rgba(5, 8, 18, .98); border: 1px solid var(--line); box-shadow: 0 0 50px rgba(0,0,0,.65); }
+        #discordCommandCenter .dcc-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .8rem; }
+        #discordCommandCenter select, #discordCommandCenter input { width: 100%; min-width: 0; padding: .85rem; color: inherit; background: #090d19; border: 1px solid var(--line); border-radius: 6px; }
+        #discordCommandCenter .dcc-card { border: 1px solid var(--line); padding: 1rem; margin: .8rem 0; }
+        #discordCommandCenter .dcc-actions { display:flex; flex-wrap:wrap; gap:.6rem; margin-top:.8rem; }
+        #dccStatus { white-space:pre-wrap; overflow-wrap:anywhere; }
+        @media(max-width:650px) { #discordCommandCenter { inset: 1vh 1vw; padding: .8rem; } #discordCommandCenter .dcc-grid { grid-template-columns:1fr; } }
     </style>
 </head>
 <body>
@@ -202,7 +211,7 @@
                 <div class="brand">JARVIS 3.0 — COMMAND INTERFACE</div>
                 <div class="toolbar">
                     <button class="action-btn active" id="paper">PAPER</button>
-                    <button class="action-btn" id="real" disabled title="Real-money execution is disabled">LIVE EXECUTION DISABLED</button>
+                    <button class="action-btn" id="real" disabled title="Real-money execution is disabled">LIVE EXECUTION DISABLED</button>\n                    <button class="action-btn" id="discordTab" type="button">DISCORD COMMAND CENTER</button>
                 </div>
             </header>
 
@@ -264,6 +273,49 @@
                 <div id="recordBox" class="record-box"></div>
             </div>
         </div>
+
+
+        <section id="discordCommandCenter" class="ask" hidden aria-label="Discord Command Center">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+                <div>
+                    <div class="head">JARVIS // DISCORD COMMAND CENTER</div>
+                    <div class="assistant-note">Owner-only controls · Select a server and destination · One active voice channel per bot account</div>
+                </div>
+                <button class="action-btn" id="dccClose" type="button">CLOSE TAB</button>
+            </div>
+            <div class="dcc-card">
+                <div class="head">DESTINATION SELECTOR</div>
+                <div class="dcc-grid">
+                    <label>DISCORD SERVER
+                        <select id="dccGuild"><option value="">Loading available servers…</option></select>
+                    </label>
+                    <label>DESTINATION CHANNEL
+                        <select id="dccChannel"><option value="">Select a server first</option></select>
+                    </label>
+                </div>
+                <div class="dcc-actions">
+                    <button class="action-btn active" id="dccJoin" type="button">/JOIN — SEND JARVIS</button>
+                    <button class="action-btn" id="dccLeave" type="button">/LEAVE</button>
+                    <button class="action-btn" id="dccRefresh" type="button">REFRESH STATUS</button>
+                </div>
+            </div>
+            <div class="dcc-card">
+                <div class="head">VOICE COMMANDS</div>
+                <div class="dcc-grid">
+                    <label>WHAT SHOULD JARVIS SAY?
+                        <input id="dccSpeakText" type="text" maxlength="240" placeholder="Example: Jarvis is online and ready to help.">
+                    </label>
+                    <div style="display:flex;align-items:end">
+                        <button class="action-btn active" id="dccSpeak" type="button">/SPEAK</button>
+                    </div>
+                </div>
+                <div class="assistant-note">Voice listening remains consent-based. People must opt in before Jarvis transcribes their speech.</div>
+            </div>
+            <div class="dcc-card">
+                <div class="head">BOT CONNECTION & ACTIVITY</div>
+                <div id="dccStatus" class="assistant-note" role="status">Checking your account permissions…</div>
+            </div>
+        </section>
 
         <div class="assistant-panel ask" id="assistantPanel">
             <div class="head">JARVIS VOICE & SCREEN ASSISTANT</div>
@@ -468,6 +520,6 @@
         });
 
     </script>
-    <script src="/jarvis-enterprise-upgrade.js" defer></script>
+    <script src="/discord-command-center.js"></script>\n    <script src="/jarvis-enterprise-upgrade.js" defer></script>
 </body>
 </html>

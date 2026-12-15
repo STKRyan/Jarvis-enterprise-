@@ -32,13 +32,19 @@ discordVoice.on("error", error => console.error("[discord-voice] error:", JSON.s
   voiceState: discordVoice.connection?.state?.status || null
 })));
 
-void discordVoice.start().catch(error => console.error("[discord-voice] startup failed:", JSON.stringify({
-  name: error?.name || null,
-  message: String(error?.message || "Unknown error").slice(0, 500),
-  discordCode: error?.code ?? error?.rawError?.code ?? null,
-  httpStatus: error?.status ?? error?.statusCode ?? error?.httpStatus ?? null,
-  voiceState: discordVoice.connection?.state?.status || null
-})));
+// Render can briefly overlap the old and new background-worker instances during a rolling deploy.
+ // Give the previous process time to receive SIGTERM and release its single Discord Gateway/voice session.
+const voiceStartDelayMs = Math.max(0, Math.min(60_000, Number(process.env.DISCORD_VOICE_START_DELAY_MS ?? 20_000) || 0));
+const voiceStartupTimer = setTimeout(() => {
+  void discordVoice.start().catch(error => console.error("[discord-voice] startup failed:", JSON.stringify({
+    name: error?.name || null,
+    message: String(error?.message || "Unknown error").slice(0, 500),
+    discordCode: error?.code ?? error?.rawError?.code ?? null,
+    httpStatus: error?.status ?? error?.statusCode ?? error?.httpStatus ?? null,
+    voiceState: discordVoice.connection?.state?.status || null
+  })));
+}, voiceStartDelayMs);
+console.log(`[discord-voice] Gateway startup scheduled in ${voiceStartDelayMs}ms to avoid overlapping deploy instances.`);
 
 app.post("/api/internal/signals", (req, res) => {
   const expected = process.env.JARVIS_SIGNAL_WEBHOOK_TOKEN || "";
@@ -63,19 +69,18 @@ app.get("/health", (req, res) => {
       state: discordVoice.connection?.state?.status || 'offline',
       listening: discordVoice.listening,
       queuedAnnouncements: discordVoice.queue.length,
-      aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      aiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.VOICE_SERVICE_TOKEN),
     },
   });
 });
 
-// @discordjs/voice 0.19.x can reject its UDP IP-discovery promise after
-// Discord closes a transient voice transport. Handle only this known transport
-// race, tear down the stale connection, and let the bounded reconnect loop recover.
-// All other unhandled rejections retain fatal behavior instead of being hidden.
+// discord.js voice 0.19.x can surface UDP IP-discovery socket closure as an
+// unhandled rejection during a transient voice reconnect. Recover only this known
+// voice-network error; unexpected unhandled rejections still fail fast.
 process.on('unhandledRejection', reason => {
-  const message = String(reason?.message || reason || '');
+  const message = reason instanceof Error ? reason.message : String(reason);
   if (message.includes('Cannot perform IP discovery - socket closed')) {
-    console.warn('[discord-voice] Recoverable UDP IP-discovery rejection; reconnecting voice transport.');
+    console.warn('[discord-voice] Recoverable UDP IP-discovery rejection; rebuilding the voice transport.');
     discordVoice.recoverFromVoiceError(reason instanceof Error ? reason : new Error(message));
     return;
   }
@@ -94,6 +99,7 @@ async function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[shutdown] ${signal}: closing Discord voice and HTTP server.`);
+  clearTimeout(voiceStartupTimer);
   const forceExit = setTimeout(() => process.exit(1), 25_000);
   forceExit.unref();
   try {

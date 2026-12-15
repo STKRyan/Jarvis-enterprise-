@@ -246,8 +246,11 @@ def main(argv=None):
                 except Exception as e:
                     failures+=1; count=0; status="failed"; error=str(e)[:1000]
                     logging.exception("%s %s failed",provider,asset)
-                store.db.execute("INSERT INTO market_ingest_runs VALUES(?,?,?,?,?,?,?,?)",
-                  (run_id,provider,asset,started,dt.datetime.now(dt.timezone.utc).replace(tzinfo=None),count,status,error))
+                run_row=(run_id,provider,asset,started,dt.datetime.now(dt.timezone.utc).replace(tzinfo=None),count,status,error)
+                if a.backend=="postgres":
+                    store.db.execute("INSERT INTO market_ingest_runs VALUES(%s,%s,%s,%s,%s,%s,%s,%s)",run_row)
+                else:
+                    store.db.execute("INSERT INTO market_ingest_runs VALUES(?,?,?,?,?,?,?,?)",run_row)
                 store.db.commit()
     finally: store.close()
     return 1 if failures else 0

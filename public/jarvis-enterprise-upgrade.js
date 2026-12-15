@@ -64,6 +64,7 @@
       if (this.context.state === "suspended") await this.context.resume();
       return this.context;
     }
+    unlock() { return this.ensureContext(); }
     playBase64(base64) {
       if (typeof base64 !== "string" || !base64) return Promise.reject(new Error("No synthesized audio was supplied."));
       const run = async () => {

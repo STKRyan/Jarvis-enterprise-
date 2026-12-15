@@ -523,7 +523,7 @@ class DiscordVoiceService extends EventEmitter {
   async pollMarketSignals() {
     if (this.marketPollBusy || !this.started) return;
     this.marketPollBusy = true;
-    const baseUrl = (process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com').replace(/\\/+$/, '');
+    const baseUrl = (process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com').replace(/\/+$/, '');
     try {
       for (const interval of ['5m', '15m']) {
         const response = await fetch(`${baseUrl}/api/market/scan?interval=${interval}`, {

@@ -8,7 +8,8 @@
   },
   "scripts": {
     "start": "node ./server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "test:email-auth": "node --test test/email-auth.test.js"
   },
   "dependencies": {
     "express": "^5.1.0",

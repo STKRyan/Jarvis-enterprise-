@@ -25,3 +25,10 @@ Market matching is heuristic: inspect dry-run results and titles before relying 
 ## Tests
 
     python -m unittest test/test_market_ingest.py
+
+
+## Website history panel
+
+The Express app mounts a read-only history API at `/api/market-history/summary` and `/api/market-history/series`. The public dashboard loads `/market-history.js`, which adds a Historical Data panel with asset/provider selection, latest observation summaries, a probability chart, and recent rows. The API reads only the dedicated `market_probability_history` table and does not place orders.
+
+The panel will show an explicit empty/not-imported state until the PostgreSQL importer has populated the tables. Run the importer only after verifying the intended Render database and its backup. Do not assume local SQLite/DuckDB files are visible to the deployed website.

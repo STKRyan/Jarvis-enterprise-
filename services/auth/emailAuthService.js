@@ -7,13 +7,11 @@ const emailService = require("./emailService");
 
 const SESSION_COOKIE = "jarvis_local_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const VERIFY_TTL_HOURS = 24;
 const RATE_WINDOW_SECONDS = 15 * 60;
 const RATE_LIMIT = 10;
 
 function normalizeEmail(value) {
-  if (typeof value !== "string") return "";
-  return value.trim().toLowerCase();
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
 function makeToken() { return crypto.randomBytes(32).toString("base64url"); }
 function hashToken(token) { return crypto.createHash("sha256").update(token).digest("hex"); }
@@ -41,7 +39,7 @@ async function enforceRateLimit({ ip, email, action, pool = getPool() }) {
           WHEN local_auth_rate_limits.window_started_at < NOW() - make_interval(secs => $2)
             THEN NOW() ELSE local_auth_rate_limits.window_started_at END,
         updated_at = NOW()
-      RETURNING attempts, window_started_at
+      RETURNING attempts
     `, [digest, RATE_WINDOW_SECONDS]);
     if (Number(result.rows[0].attempts) > RATE_LIMIT) {
       const error = new Error("Too many requests. Please try again later.");
@@ -62,7 +60,7 @@ async function issueVerification(userId, email, mailer, pool) {
       "INSERT INTO local_auth_email_verification_tokens (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, NOW() + INTERVAL '24 hours')",
       [crypto.randomUUID(), userId, hashToken(token)]
     );
-  });
+  }, pool);
   try {
     await mailer.sendVerificationEmail(email, token);
   } catch (error) {
@@ -83,23 +81,32 @@ async function register({ email, password, ip, pool = getPool(), mailer = emailS
   }
   const passwordHash = await hashPassword(password);
   await enforceRateLimit({ ip, email: normalized, action: "register", pool });
-  const result = await pool.query(
-    `INSERT INTO local_auth_users
+  const result = await pool.query(`
+    INSERT INTO local_auth_users
       (id, email, email_normalized, password_hash, email_verified, account_status)
-     VALUES ($1, $2, $3, $4, FALSE, 'pending_verification')
-     ON CONFLICT (email_normalized) DO NOTHING
-     RETURNING id, email`,
-    [crypto.randomUUID(), normalized, normalized, passwordHash]
-  );
-  if (result.rowCount) {
-    try {
-      await issueVerification(result.rows[0].id, result.rows[0].email, mailer, pool);
-    } catch (error) {
-      // Keep the pending account, but do not leave a usable token after delivery failure.
-      throw Object.assign(new Error("We could not send the verification email. Please try again later."), { code: "EMAIL_DELIVERY_FAILED" });
+    VALUES ($1, $2, $3, $4, FALSE, 'pending_verification')
+    ON CONFLICT (email_normalized) DO NOTHING
+    RETURNING id, email
+  `, [crypto.randomUUID(), normalized, normalized, passwordHash]);
+
+  let pendingUser = result.rows[0];
+  if (!pendingUser) {
+    // Permit a same-password retry for an unverified pending account without revealing
+    // whether an address is registered. This also recovers from a temporary SMTP outage.
+    const existing = await pool.query(
+      "SELECT id, email, password_hash FROM local_auth_users WHERE email_normalized = $1 AND account_status = 'pending_verification' AND email_verified = FALSE",
+      [normalized]
+    );
+    if (existing.rowCount && await verifyPassword(password, existing.rows[0].password_hash)) {
+      pendingUser = existing.rows[0];
     }
   }
-  // Same response whether an address is new or already registered.
+  if (pendingUser) {
+    try { await issueVerification(pendingUser.id, pendingUser.email, mailer, pool); }
+    catch (_) {
+      // Identical response on SMTP failure; no live verification token remains.
+    }
+  }
   return { accepted: true, message: "If registration can proceed, a verification email will be sent." };
 }
 
@@ -113,10 +120,7 @@ async function verifyEmail({ token, pool = getPool() }) {
       FOR UPDATE
     `, [hashToken(token)]);
     if (!found.rowCount) return false;
-    await client.query(
-      "UPDATE local_auth_email_verification_tokens SET consumed_at = NOW() WHERE id = $1",
-      [found.rows[0].token_id]
-    );
+    await client.query("UPDATE local_auth_email_verification_tokens SET consumed_at = NOW() WHERE id = $1", [found.rows[0].token_id]);
     await client.query(
       "UPDATE local_auth_users SET email_verified = TRUE, account_status = 'active', updated_at = NOW() WHERE id = $1 AND account_status = 'pending_verification'",
       [found.rows[0].user_id]
@@ -126,7 +130,7 @@ async function verifyEmail({ token, pool = getPool() }) {
       [found.rows[0].user_id]
     );
     return true;
-  });
+  }, pool);
 }
 
 async function login({ email, password, ip, pool = getPool() }) {
@@ -167,8 +171,9 @@ async function authenticateSession(token, pool = getPool()) {
 }
 
 async function logout(token, pool = getPool()) {
-  if (typeof token !== "string") return;
-  await pool.query("DELETE FROM local_auth_sessions WHERE token_hash = $1", [hashToken(token)]);
+  if (typeof token === "string") {
+    await pool.query("DELETE FROM local_auth_sessions WHERE token_hash = $1", [hashToken(token)]);
+  }
 }
 
 async function changePassword({ userId, currentPassword, newPassword, pool = getPool() }) {
@@ -191,7 +196,7 @@ async function changePassword({ userId, currentPassword, newPassword, pool = get
     await client.query("UPDATE local_auth_password_reset_tokens SET consumed_at = NOW() WHERE user_id = $1 AND consumed_at IS NULL", [userId]);
     await client.query("UPDATE local_auth_email_verification_tokens SET consumed_at = NOW() WHERE user_id = $1 AND consumed_at IS NULL", [userId]);
     return true;
-  });
+  }, pool);
 }
 
 module.exports = {

@@ -26,8 +26,8 @@ router.get("/api/market-history/summary", async (_req, res) => {
   try {
     const result = await pool.query(`
       SELECT provider, asset, COUNT(*)::bigint AS rows,
-             MIN(observed_at) AS first_observation,
-             MAX(observed_at) AS latest_observation
+             to_char(MIN(observed_at), 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS first_observation,
+             to_char(MAX(observed_at), 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS latest_observation
       FROM market_probability_history
       GROUP BY provider, asset
       ORDER BY asset, provider
@@ -58,7 +58,8 @@ router.get("/api/market-history/series", async (req, res) => {
   if (!pool) return;
   try {
     const result = await pool.query(`
-      SELECT market_id, token_id, market_title, observed_at,
+      SELECT market_id, token_id, market_title,
+             to_char(observed_at, 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS observed_at,
              interval_minutes, implied_probability, raw_price
       FROM market_probability_history
       WHERE asset = $1 AND provider = $2

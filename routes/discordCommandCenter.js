@@ -16,7 +16,7 @@ function readLocalSessionToken(req) {
 
 function sameOrigin(req) {
   const origin = req.get('origin');
-  if (!origin) return true;
+  if (!origin) return ['GET', 'HEAD'].includes(req.method);
   try { return new URL(origin).host === req.get('host'); }
   catch (_) { return false; }
 }

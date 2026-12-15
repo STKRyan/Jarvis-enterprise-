@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { pcmToWav, toAnnouncement } = require("../services/discordVoiceService");
+const { marketScanToSignal, pcmToWav, toAnnouncement } = require("../services/discordVoiceService");
 
 function signal(overrides = {}) {
   return {
@@ -54,4 +54,22 @@ test("prioritizes BTC announcements while allowing other assets on 5m and 15m", 
   assert.equal(btc.priority, 10);
   assert.equal(gold.priority, 0);
   assert.match(gold.message, /GOLD, 15 minute/);
+});
+
+test("converts only strong 5m and 15m scan results into paper-only alerts", () => {
+  const now = Date.now();
+  const btc = marketScanToSignal({
+    symbol: "BTC", call: "BUY", score: 75, price: 90000,
+    netReturnPct: 0.4, volumeExpansion: 1.3, reason: "4/5 directional candles."
+  }, "5m", now);
+  assert.ok(btc);
+  assert.equal(btc.paper_only, true);
+  assert.equal(btc.timeframe, 5);
+  assert.equal(btc.direction, "UP");
+  assert.equal(marketScanToSignal({
+    symbol: "ETH", call: "SELL", score: 75, price: 3000
+  }, "15m", now), null);
+  assert.equal(marketScanToSignal({
+    symbol: "GOLD", call: "BUY", score: 90, price: 2000
+  }, "1m", now), null);
 });

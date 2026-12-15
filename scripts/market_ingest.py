@@ -66,8 +66,9 @@ def epoch(value,default):
     return int(d.timestamp())
 
 class Store:
-    def __init__(self,path,backend):
+    def __init__(self,path,backend,expected_database=None,max_database_size_gb=4.0):
         self.backend=backend
+        self._pending=0
         if backend=="sqlite":
             self.db=sqlite3.connect(path); self.db.execute("PRAGMA journal_mode=WAL")
         elif backend=="duckdb":
@@ -77,7 +78,21 @@ class Store:
             try: import psycopg
             except ImportError as e: raise SystemExit("Install PostgreSQL support with: pip install psycopg[binary]") from e
             self.db=psycopg.connect(path)
+            if expected_database:
+                actual=self.db.execute("SELECT current_database()").fetchone()[0]
+                if str(actual)!=str(expected_database):
+                    self.db.close()
+                    raise RuntimeError("PostgreSQL target database mismatch: expected %s, connected to %s" % (expected_database,actual))
+            self.max_database_size_bytes=int(float(max_database_size_gb)*1024**3) if max_database_size_gb and float(max_database_size_gb)>0 else None
+            if self.max_database_size_bytes:
+                current_size=int(self.db.execute("SELECT pg_database_size(current_database())").fetchone()[0])
+                if current_size>=self.max_database_size_bytes:
+                    self.db.close()
+                    raise RuntimeError("PostgreSQL size guard: database is already at or above %.2f GB" % float(max_database_size_gb))
         else: raise ValueError("unsupported storage backend: "+backend)
+        if expected_database and backend!="postgres":
+            self.db.close()
+            raise ValueError("--expected-database is supported only with --backend postgres")
         self.db.execute("""CREATE TABLE IF NOT EXISTS market_probability_history(
           provider VARCHAR, asset VARCHAR, market_id VARCHAR, token_id VARCHAR DEFAULT '',
           market_title VARCHAR, observed_at TIMESTAMP, interval_minutes INTEGER,
@@ -88,6 +103,9 @@ class Store:
         self.db.execute("""CREATE TABLE IF NOT EXISTS market_ingest_runs(
           run_id VARCHAR PRIMARY KEY, provider VARCHAR, asset VARCHAR, started_at TIMESTAMP,
           finished_at TIMESTAMP, rows_written BIGINT, status VARCHAR, error VARCHAR)""")
+    def database_size_bytes(self):
+        if self.backend!="postgres": return None
+        return int(self.db.execute("SELECT pg_database_size(current_database())").fetchone()[0])
     def insert(self,row):
         if self.backend=="postgres":
             with self.db.cursor() as cur:
@@ -97,14 +115,20 @@ class Store:
                   VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                   ON CONFLICT(provider,market_id,token_id,observed_at,interval_minutes) DO NOTHING""",row)
                 inserted=cur.rowcount
-            self.db.commit()
+            self._pending+=1
+            if self._pending>=100: self.commit()
             return int(inserted)
         sql="INSERT OR IGNORE INTO market_probability_history VALUES(?,?,?,?,?,?,?,?,?,?)"
         before=self.db.total_changes if self.backend=="sqlite" else self.db.execute("SELECT COUNT(*) FROM market_probability_history").fetchone()[0]
         self.db.execute(sql,row); self.db.commit()
         after=self.db.total_changes if self.backend=="sqlite" else self.db.execute("SELECT COUNT(*) FROM market_probability_history").fetchone()[0]
         return int(after-before)
-    def close(self): self.db.close()
+    def commit(self):
+        self.db.commit()
+        self._pending=0
+    def close(self):
+        self.commit()
+        self.db.close()
 
 def paginate(base,path,params,keys):
     cursor=None
@@ -279,6 +303,17 @@ def poly_history(token,start,end,fidelity):
         window_start=window_end; time.sleep(.08)
     return out
 
+def poly_metadata(market,outcome,outcome_index):
+    """Keep per-point metadata compact; market title/ID already have dedicated columns."""
+    return {
+        "outcome": outcome,
+        "outcome_index": outcome_index,
+        "resolved": market.get("resolved") is True or str(market.get("resolved","")).lower()=="true",
+        "closed": market.get("closed") is True or str(market.get("closed","")).lower()=="true",
+        "slug": market.get("slug"),
+        "endDate": market.get("endDate"),
+    }
+
 def poly_interval_minutes(point,requested_bucket):
     resolution=point.get("resolution_seconds")
     return int(resolution)//60 if resolution is not None else int(requested_bucket)//60
@@ -309,7 +344,7 @@ def ingest_poly(store,asset,start,end,fidelity,recent_days=60):
                     stamp=dt.datetime.fromtimestamp(int(ts),dt.timezone.utc).replace(tzinfo=None)
                     resolution=point.get("resolution_seconds")
                     interval_minutes=poly_interval_minutes(point,requested_bucket)
-                    metadata={"market":m,"outcome":outcome,"outcome_index":outcome_index,
+                    metadata={**poly_metadata(m,outcome,outcome_index),
                               "resolution_seconds":resolution,"requested_bucket_seconds":requested_bucket}
                     count+=store.insert(("polymarket",asset,mid,token,title,stamp,interval_minutes,p,float(raw),json.dumps(metadata,default=str)))
     return count
@@ -317,6 +352,8 @@ def ingest_poly(store,asset,start,end,fidelity,recent_days=60):
 def main(argv=None):
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--db",default=None,help="SQLite/DuckDB file or PostgreSQL connection URL; PostgreSQL defaults to DATABASE_URL")
+    ap.add_argument("--expected-database",help="Abort before creating tables unless PostgreSQL current_database() matches this exact name")
+    ap.add_argument("--max-db-size-gb",type=float,default=4.0,help="Stop PostgreSQL import at this database size in GB (default 4.0; set 0 to disable)")
     ap.add_argument("--backend",choices=("sqlite","duckdb","postgres"),default="sqlite")
     ap.add_argument("--assets",nargs="+",choices=tuple(ASSETS),default=list(ASSETS))
     ap.add_argument("--providers",nargs="+",choices=("kalshi","polymarket"),default=["kalshi","polymarket"])
@@ -327,11 +364,11 @@ def main(argv=None):
     ap.add_argument("--dry-run",action="store_true"); ap.add_argument("--verbose",action="store_true")
     a=ap.parse_args(argv); logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO)
     end=epoch(a.end,dt.datetime.now(dt.timezone.utc)); start=epoch(a.start,dt.datetime(2020,1,1,tzinfo=dt.timezone.utc))
-    if start>=end or a.recent_days<1: ap.error("start must precede end and recent-days must be positive")
+    if start>=end or a.recent_days<1 or a.max_db_size_gb<0: ap.error("start must precede end, recent-days must be positive, and max-db-size-gb cannot be negative")
     db_path=a.db or (os.environ.get("DATABASE_URL") if a.backend=="postgres" else None) or "jarvis_market_history.sqlite"
     if a.backend=="postgres" and not db_path:
         ap.error("--backend postgres requires --db or DATABASE_URL")
-    store=Store(db_path,a.backend); failures=0
+    store=Store(db_path,a.backend,a.expected_database,a.max_db_size_gb); failures=0; stop_for_size=False
     try:
         for provider in a.providers:
             for asset in a.assets:
@@ -348,12 +385,20 @@ def main(argv=None):
                 except Exception as e:
                     failures+=1; count=0; status="failed"; error=str(e)[:1000]
                     logging.exception("%s %s failed",provider,asset)
+                # Commit this asset's batch before writing its run marker. Partial
+                # rows remain idempotent if an API request fails and the run retries.
+                store.commit()
                 run_row=(run_id,provider,asset,started,dt.datetime.now(dt.timezone.utc).replace(tzinfo=None),count,status,error)
                 if a.backend=="postgres":
                     store.db.execute("INSERT INTO market_ingest_runs VALUES(%s,%s,%s,%s,%s,%s,%s,%s)",run_row)
                 else:
                     store.db.execute("INSERT INTO market_ingest_runs VALUES(?,?,?,?,?,?,?,?)",run_row)
                 store.db.commit()
+                if a.backend=="postgres" and a.max_db_size_gb>0 and store.database_size_bytes()>=int(a.max_db_size_gb*1024**3):
+                    logging.error("PostgreSQL size guard reached %.2f GB; stopping before the next asset",a.max_db_size_gb)
+                    failures+=1; stop_for_size=True
+                    break
+            if stop_for_size: break
     finally: store.close()
     return 1 if failures else 0
 

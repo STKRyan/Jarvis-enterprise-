@@ -54,6 +54,17 @@ class IngestTests(unittest.TestCase):
  def test_supported_polymarket_bucket_tiers(self):
   self.assertEqual(m.POLY_BUCKET_SECONDS,{1:60,5:300,30:1800,180:10800,720:43200})
 
+ def test_polymarket_metadata_is_compact_and_keeps_resolution_state(self):
+  market={"question":"Bitcoin Up or Down?","description":"long description","resolved":True,
+          "closed":True,"slug":"btc-updown","endDate":"2026-12-15T00:00:00Z",
+          "outcomePrices":"[1,0]"}
+  metadata=m.poly_metadata(market,"Yes",0)
+  self.assertEqual(metadata["outcome"],"Yes")
+  self.assertTrue(metadata["resolved"])
+  self.assertTrue(metadata["closed"])
+  self.assertNotIn("description",metadata)
+  self.assertNotIn("outcomePrices",metadata)
+
  def test_point_resolution_is_preserved(self):
   self.assertEqual(m.poly_interval_minutes({"resolution_seconds":300},300),5)
   self.assertEqual(m.poly_interval_minutes({"resolution_seconds":10800},10800),180)

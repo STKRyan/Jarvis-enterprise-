@@ -14,7 +14,7 @@ Assets: BTC, ETH, SOL, XRP, ZEC, HYPE, DOGE, BNB, GOLD, SILVER, OIL. Discovery u
     python scripts/market_ingest.py --dry-run --assets BTC
     python scripts/market_ingest.py --providers polymarket --assets BTC ETH
 
-Defaults: last 30 days, 60-minute Kalshi candles, 60-minute Polymarket fidelity. Kalshi candle periods are chunked below 5,000 per request. Polymarket CLOB prices-history calls use Gamma market metadata to obtain outcome token IDs and are split into 15-day windows. Public read endpoints need no API keys.
+Defaults: last 30 days, 60-minute Kalshi candles, and 5-minute Polymarket Data API v2 buckets. Set `--fidelity 1` for the finest recent Polymarket series; 1-minute history may have a shorter retention window than 5-minute history. Gamma market metadata supplies each outcome token ID. Polymarket history is fetched from `https://data-api.polymarket.com/v2/prices-history` with `token_id`, explicit `start`/`end` windows (14-day chunks), `bucket_seconds`, and cursor pagination. The response parser handles the v2 `data` envelope. Public read endpoints need no API keys. The retired CLOB `/prices-history` route is not used.
 
 ## Storage and safety
 

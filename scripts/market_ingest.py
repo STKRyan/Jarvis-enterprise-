@@ -46,10 +46,12 @@ def items(payload,*keys):
     return []
 
 def asset_match(text):
-    text=text.lower()
+    text=str(text or "").lower()
+    matches=[]
     for asset,aliases in ASSETS.items():
-        if any(re.search(r"(?<![a-z0-9])"+re.escape(a)+r"(?![a-z0-9])",text) for a in aliases): return asset
-    return None
+        if any(re.search(r"(?<![a-z0-9])"+re.escape(a)+r"(?![a-z0-9])",text) for a in aliases):
+            matches.append(asset)
+    return matches[0] if len(matches)==1 else None
 
 def probability(value):
     try: n=float(value)
@@ -294,8 +296,10 @@ def ingest_poly(store,asset,start,end,fidelity,recent_days=60):
         mid=str(m.get("conditionId") or m.get("id")); title=str(m.get("question") or m.get("title") or "")
         for token,outcome,outcome_index in token_outcomes(m):
             # Permanent 3-hour history covers each outcome token's entire market life.
-            batches=((poly_lifetime_history(token,10800),10800),
-                     (poly_history(token,recent_start,end,fidelity),recent_bucket))
+            batches=[(poly_lifetime_history(token,10800),10800)]
+            # Fine-grain recent data adds value only below the permanent 3-hour tier.
+            if recent_bucket < 10800:
+                batches.append((poly_history(token,recent_start,end,fidelity),recent_bucket))
             for points,requested_bucket in batches:
                 for point in points:
                     raw=point.get("price",point.get("p"))

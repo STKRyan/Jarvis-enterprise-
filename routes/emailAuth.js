@@ -73,6 +73,12 @@ router.post("/api/auth/login", async (req, res) => {
     return res.json({ authenticated: true, user: result.user });
   } catch (error) { return publicError(res, error); }
 });
+
+router.get("/api/auth/me", requireLocalSession, (req, res) => {
+  noStore(res);
+  return res.json({ authenticated: true, user: { id: req.localEmailUser.id, email: req.localEmailUser.email, role: req.localEmailUser.role || "user" } });
+});
+
 router.post("/api/auth/logout", async (req, res) => {
   noStore(res);
   try {

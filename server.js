@@ -57,8 +57,31 @@ app.get('/', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'index.
 app.get("/health", (req, res) => {
   res.json({
     status: "online",
-    service: "JARVIS Enterprises"
+    service: "JARVIS Enterprises",
+    discord: {
+      connected: discordVoice.connection?.state?.status === 'ready',
+      state: discordVoice.connection?.state?.status || 'offline',
+      listening: discordVoice.listening,
+      queuedAnnouncements: discordVoice.queue.length,
+      aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    },
   });
+});
+
+// @discordjs/voice 0.19.x can reject its UDP IP-discovery promise after
+// Discord closes a transient voice transport. Handle only this known transport
+// race, tear down the stale connection, and let the bounded reconnect loop recover.
+// All other unhandled rejections retain fatal behavior instead of being hidden.
+process.on('unhandledRejection', reason => {
+  const message = String(reason?.message || reason || '');
+  if (message.includes('Cannot perform IP discovery - socket closed')) {
+    console.warn('[discord-voice] Recoverable UDP IP-discovery rejection; reconnecting voice transport.');
+    discordVoice.recoverFromVoiceError(reason instanceof Error ? reason : new Error(message));
+    return;
+  }
+  console.error('[process] Unhandled rejection; exiting to avoid running in an unknown state.', message.slice(0, 500));
+  process.exitCode = 1;
+  setImmediate(() => { throw reason instanceof Error ? reason : new Error(message); });
 });
 
 // Start server and gracefully release the Discord Gateway/voice connection on deploys.

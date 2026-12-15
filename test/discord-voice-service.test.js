@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { pcmToWav, toAnnouncement } = require('../services/discordVoiceService');
+const { pcmToWav, toAnnouncement, downsample48kStereoTo16kMono } = require('../services/discordVoiceService');
 
 function signal(overrides = {}) {
   return {
@@ -48,4 +48,18 @@ test('prioritizes BTC 5m/15m calls and accepts other supported assets', () => {
   assert.match(btc.message, /BTC, 5 minute, UP/);
   assert.equal(gold.priority, 0);
   assert.match(gold.message, /GOLD, 15 minute, DOWN/);
+});
+
+test('downsamples 48 kHz stereo PCM to 16 kHz mono without changing average amplitude', () => {
+  const input = Buffer.alloc(6 * 4);
+  const samples = [1000, 1000, 2000, 2000, 3000, 3000, 4000, 4000, 5000, 5000, 6000, 6000];
+  samples.forEach((sample, index) => input.writeInt16LE(sample, index * 2));
+  const output = downsample48kStereoTo16kMono(input);
+  assert.equal(output.length, 4);
+  assert.equal(output.readInt16LE(0), 2000);
+  assert.equal(output.readInt16LE(2), 5000);
+});
+
+test('rejects malformed Discord stereo PCM before transcription', () => {
+  assert.throws(() => downsample48kStereoTo16kMono(Buffer.alloc(3)), /stereo PCM/);
 });

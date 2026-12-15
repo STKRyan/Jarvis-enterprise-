@@ -66,7 +66,7 @@ def epoch(value,default):
     return int(d.timestamp())
 
 class Store:
-    def __init__(self,path,backend):
+    def __init__(self,path,backend,expected_database=None):
         self.backend=backend
         if backend=="sqlite":
             self.db=sqlite3.connect(path); self.db.execute("PRAGMA journal_mode=WAL")
@@ -77,7 +77,15 @@ class Store:
             try: import psycopg
             except ImportError as e: raise SystemExit("Install PostgreSQL support with: pip install psycopg[binary]") from e
             self.db=psycopg.connect(path)
+            if expected_database:
+                actual=self.db.execute("SELECT current_database()").fetchone()[0]
+                if str(actual)!=str(expected_database):
+                    self.db.close()
+                    raise RuntimeError("PostgreSQL target database mismatch: expected %s, connected to %s" % (expected_database,actual))
         else: raise ValueError("unsupported storage backend: "+backend)
+        if expected_database and backend!="postgres":
+            self.db.close()
+            raise ValueError("--expected-database is supported only with --backend postgres")
         self.db.execute("""CREATE TABLE IF NOT EXISTS market_probability_history(
           provider VARCHAR, asset VARCHAR, market_id VARCHAR, token_id VARCHAR DEFAULT '',
           market_title VARCHAR, observed_at TIMESTAMP, interval_minutes INTEGER,
@@ -328,6 +336,7 @@ def ingest_poly(store,asset,start,end,fidelity,recent_days=60):
 def main(argv=None):
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--db",default=None,help="SQLite/DuckDB file or PostgreSQL connection URL; PostgreSQL defaults to DATABASE_URL")
+    ap.add_argument("--expected-database",help="Abort before creating tables unless PostgreSQL current_database() matches this exact name")
     ap.add_argument("--backend",choices=("sqlite","duckdb","postgres"),default="sqlite")
     ap.add_argument("--assets",nargs="+",choices=tuple(ASSETS),default=list(ASSETS))
     ap.add_argument("--providers",nargs="+",choices=("kalshi","polymarket"),default=["kalshi","polymarket"])
@@ -342,7 +351,7 @@ def main(argv=None):
     db_path=a.db or (os.environ.get("DATABASE_URL") if a.backend=="postgres" else None) or "jarvis_market_history.sqlite"
     if a.backend=="postgres" and not db_path:
         ap.error("--backend postgres requires --db or DATABASE_URL")
-    store=Store(db_path,a.backend); failures=0
+    store=Store(db_path,a.backend,a.expected_database); failures=0
     try:
         for provider in a.providers:
             for asset in a.assets:

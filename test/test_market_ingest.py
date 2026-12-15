@@ -17,8 +17,13 @@ class IngestTests(unittest.TestCase):
    s=m.Store(str(pathlib.Path(d)/"test.db"),"sqlite")
    row=("poly","BTC","condition","token","Bitcoin",datetime.datetime(2026,1,1),60,.72,.72,"{}")
    self.assertEqual(s.insert(row),1); self.assertEqual(s.insert(row),0)
-   self.assertEqual(s.db.execute("select count(*) from market_probability_history").fetchone()[0],1)
+   alternate_interval=(*row[:6],5,*row[7:])
+   self.assertEqual(s.insert(alternate_interval),1)
+   self.assertEqual(s.db.execute("select count(*) from market_probability_history").fetchone()[0],2)
    s.close()
+ def test_polymarket_token_outcome_alignment(self):
+  market={"clobTokenIds":"[\"yes-token\",\"no-token\"]","outcomes":"[\"Yes\",\"No\"]"}
+  self.assertEqual(m.token_outcomes(market),[("yes-token","Yes",0),("no-token","No",1)])
  def test_polymarket_v2_data_envelope(self):
   payload={"data":[{"timestamp":1760000000,"price":0.63}],"pagination":{"next_cursor":None}}
   self.assertEqual(m.poly_points(payload),payload["data"])

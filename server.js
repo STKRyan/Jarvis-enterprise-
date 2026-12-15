@@ -64,7 +64,14 @@ app.get('/', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'index.
 app.get("/health", (req, res) => {
   res.json({
     status: "online",
-    service: "JARVIS Enterprises"
+    service: "JARVIS Enterprises",
+    discord: {
+      connected: discordVoice.connection?.state?.status === 'ready',
+      state: discordVoice.connection?.state?.status || 'offline',
+      listening: discordVoice.listening,
+      queuedAnnouncements: discordVoice.queue.length,
+      aiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.VOICE_SERVICE_TOKEN),
+    },
   });
 });
 
@@ -74,12 +81,13 @@ app.get("/health", (req, res) => {
 process.on('unhandledRejection', reason => {
   const message = reason instanceof Error ? reason.message : String(reason);
   if (message.includes('Cannot perform IP discovery - socket closed')) {
-    console.error('[discord-voice] transient UDP discovery rejection; scheduling reconnect:', message);
-    discordVoice.scheduleReconnect();
+    console.warn('[discord-voice] Recoverable UDP IP-discovery rejection; rebuilding the voice transport.');
+    discordVoice.recoverFromVoiceError(reason instanceof Error ? reason : new Error(message));
     return;
   }
-  console.error('[process] Unhandled promise rejection:', reason);
-  setImmediate(() => { throw reason; });
+  console.error('[process] Unhandled rejection; exiting to avoid running in an unknown state.', message.slice(0, 500));
+  process.exitCode = 1;
+  setImmediate(() => { throw reason instanceof Error ? reason : new Error(message); });
 });
 
 // Start server and gracefully release the Discord Gateway/voice connection on deploys.

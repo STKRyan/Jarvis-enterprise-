@@ -59,6 +59,7 @@ router.get("/api/market-history/markets", async (req, res) => {
     const result = await pool.query(`
       SELECT market_id, token_id, MAX(market_title) AS market_title,
              COALESCE(MAX(metadata_json::jsonb->>'outcome'), '') AS outcome,
+             array_agg(DISTINCT interval_minutes ORDER BY interval_minutes) AS intervals,
              COUNT(*)::bigint AS rows,
              to_char(MAX(observed_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS latest_observation
       FROM market_probability_history
@@ -72,6 +73,7 @@ router.get("/api/market-history/markets", async (req, res) => {
       tokenId: row.token_id || "",
       title: row.market_title || row.market_id,
       outcome: row.outcome || "",
+      intervals: row.intervals || [],
       rows: Number(row.rows),
       latestObservation: row.latest_observation
     })) });
@@ -89,7 +91,11 @@ router.get("/api/market-history/series", async (req, res) => {
   const limit = Math.max(10, Math.min(1000, Number.parseInt(req.query.limit || "500", 10) || 500));
   const marketId = String(req.query.market_id || "").slice(0, 256);
   const tokenId = String(req.query.token_id || "").slice(0, 256);
+  const intervalMinutes = Number.parseInt(req.query.interval_minutes, 10);
   if (!marketId) return res.status(400).json({ error: "Choose a historical market first." });
+  if (!Number.isInteger(intervalMinutes) || intervalMinutes < 0 || intervalMinutes > 1440) {
+    return res.status(400).json({ error: "Choose a stored history resolution." });
+  }
   if (!ASSETS.has(asset) || !PROVIDERS.has(provider)) {
     return res.status(400).json({ error: "Choose a supported asset and provider." });
   }
@@ -102,9 +108,10 @@ router.get("/api/market-history/series", async (req, res) => {
              interval_minutes, implied_probability, raw_price
       FROM market_probability_history
       WHERE asset = $1 AND provider = $2 AND market_id = $3 AND token_id = $4
+        AND interval_minutes = $5
       ORDER BY observed_at DESC
-      LIMIT $5
-    `, [asset, provider, marketId, tokenId, limit]);
+      LIMIT $6
+    `, [asset, provider, marketId, tokenId, intervalMinutes, limit]);
     const points = result.rows.reverse().map(row => ({
       marketId: row.market_id,
       tokenId: row.token_id,
@@ -114,7 +121,7 @@ router.get("/api/market-history/series", async (req, res) => {
       probability: Number(row.implied_probability),
       rawPrice: row.raw_price === null ? null : Number(row.raw_price)
     }));
-    return res.json({ asset, provider, marketId, tokenId, count: points.length, points });
+    return res.json({ asset, provider, marketId, tokenId, intervalMinutes, count: points.length, points });
   } catch (error) {
     if (error.code === "42P01") return res.json({ asset, provider, count: 0, points: [], message: "Historical tables have not been created or imported yet." });
     console.error("[market-history] series failed:", String(error.message || error).slice(0, 250));

@@ -92,17 +92,19 @@ async function shutdown(signal) {
   shuttingDown = true;
   console.log(`[shutdown] ${signal}: closing Discord voice and HTTP server.`);
   clearTimeout(voiceStartupTimer);
-  const forceExit = setTimeout(() => process.exit(1), 25_000);
+  const forceExit = setTimeout(() => process.exit(1), 10_000);
   forceExit.unref();
   try {
     await discordVoice.stop();
   } catch (error) {
     console.error('[shutdown] Discord voice cleanup failed:', String(error?.message || error).slice(0, 300));
   }
-  httpServer.close(() => {
-    clearTimeout(forceExit);
-    process.exit(0);
-  });
+  // Background-worker deploys may briefly overlap old/new instances. Do not
+  // wait indefinitely on keep-alive sockets after releasing the Discord session.
+  httpServer.close();
+  httpServer.closeAllConnections?.();
+  clearTimeout(forceExit);
+  process.exit(0);
 }
 
 process.once('SIGTERM', () => { void shutdown('SIGTERM'); });

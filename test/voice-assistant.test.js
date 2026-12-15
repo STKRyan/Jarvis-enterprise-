@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { toAnnouncement } = require("../services/discordVoiceService");
+const { pcmToWav, toAnnouncement } = require("../services/discordVoiceService");
 
 function signal(overrides = {}) {
   return {
@@ -36,4 +36,22 @@ test("rejects stale, missing-timestamp, and unsupported-timeframe signals", () =
   assert.equal(toAnnouncement(signal({ timestamp: "2000-01-01T00:00:00Z" })), null);
   assert.equal(toAnnouncement(signal({ timestamp: undefined })), null);
   assert.equal(toAnnouncement(signal({ timeframe: 10 })), null);
+});
+
+test("builds valid WAV headers for Discord input and Gemini output PCM", () => {
+  const mono24k = Buffer.alloc(480);
+  const wav = pcmToWav(mono24k, 24_000, 1);
+  assert.equal(wav.subarray(0, 4).toString(), "RIFF");
+  assert.equal(wav.subarray(8, 12).toString(), "WAVE");
+  assert.equal(wav.readUInt16LE(22), 1);
+  assert.equal(wav.readUInt32LE(24), 24_000);
+  assert.equal(wav.readUInt32LE(40), mono24k.length);
+});
+
+test("prioritizes BTC announcements while allowing other assets on 5m and 15m", () => {
+  const btc = toAnnouncement(signal({ asset: "BTC", timeframe: 5 }));
+  const gold = toAnnouncement(signal({ asset: "GOLD", timeframe: 15 }));
+  assert.equal(btc.priority, 10);
+  assert.equal(gold.priority, 0);
+  assert.match(gold.message, /GOLD, 15 minute/);
 });

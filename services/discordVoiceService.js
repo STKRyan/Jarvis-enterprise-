@@ -462,6 +462,35 @@ class DiscordVoiceService extends EventEmitter {
       .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
   }
 
+  async startListeningFromWebsite(guildId, textChannelId) {
+    if (this.listening) throw new Error('Voice transcription is already active');
+    if (!this.connection || this.connection.state.status !== VoiceConnectionStatus.Ready) {
+      throw new Error('Jarvis must join a voice channel before listening');
+    }
+    if (this.activeGuildId !== guildId) throw new Error('The selected server is not the server Jarvis is currently connected to');
+    if (!process.env.GEMINI_API_KEY?.trim() && !process.env.JARVIS_WORKER_SHARED_TOKEN?.trim() && !process.env.VOICE_SERVICE_TOKEN?.trim()) {
+      throw new Error('Voice conversation requires the configured Jarvis AI speech service');
+    }
+    const guild = await this.client.guilds.fetch(guildId);
+    const channel = await guild.channels.fetch(textChannelId);
+    if (!channel || channel.guildId !== guildId || ![ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type)) {
+      throw new Error('Choose a text channel in the currently selected server for transcript replies');
+    }
+    const botMember = guild.members.me || await guild.members.fetch(this.client.user.id);
+    const permissions = channel.permissionsFor(botMember);
+    if (!permissions?.has(PermissionFlagsBits.ViewChannel) || !permissions?.has(PermissionFlagsBits.SendMessages)) {
+      throw new Error('The bot needs View Channel and Send Messages in the transcript channel');
+    }
+    const receiver = this.connection.receiver;
+    if (!receiver?.speaking) throw new Error('Discord voice receiver is unavailable');
+    this.transcriptChannel = channel;
+    this.listening = true;
+    this.listenSession += 1;
+    this.consentedUsers.clear();
+    receiver.speaking.on('start', this.speakingHandler);
+    return true;
+  }
+
   leaveVoiceChannel() {
     this.autoJoinEnabled = false;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);

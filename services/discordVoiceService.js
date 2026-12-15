@@ -1158,4 +1158,4 @@ class DiscordVoiceService extends EventEmitter {
   }
 }
 
-module.exports = { DiscordVoiceService, marketScanToSignal, pcmToWav, toAnnouncement };
+module.exports = { DiscordVoiceService, downsample48kStereoTo16kMono, marketScanToSignal, pcmToWav, toAnnouncement };

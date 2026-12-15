@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Idempotent public Kalshi/Polymarket history importer for SQLite or DuckDB."""
+import argparse, datetime as dt, json, logging, re, sqlite3, time, urllib.parse, urllib.request, urllib.error, sys
+
+ASSETS = {
+ "BTC": ("bitcoin","btc"), "ETH": ("ethereum","ether","eth"), "SOL": ("solana","sol"),
+ "XRP": ("ripple","xrp"), "ZEC": ("zcash","zec"), "HYPE": ("hyperliquid","hype"),
+ "DOGE": ("dogecoin","doge"), "BNB": ("binance coin","bnb"), "GOLD": ("gold","xau"),
+ "SILVER": ("silver","xag"), "OIL": ("crude oil","wti","brent","oil")
+}
+KALSHI="https://external-api.kalshi.com/trade-api/v2"
+GAMMA="https://gamma-api.polymarket.com"
+CLOB="https://clob.polymarket.com"
+UA="Jarvis-Enterprise-MarketHistory/1.0"
+POLY_CHUNK=15*86400
+KALSHI_PERIODS=4500
+
+def get_json(url):
+    req=urllib.request.Request(url,headers={"User-Agent":UA,"Accept":"application/json"})
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req,timeout=25) as r: return json.loads(r.read().decode())
+        except urllib.error.HTTPError as e:
+            if e.code not in (408,429,500,502,503,504) or attempt==3: raise
+            time.sleep(1.5**attempt)
+        except (urllib.error.URLError,TimeoutError,json.JSONDecodeError):
+            if attempt==3: raise
+            time.sleep(1.5**attempt)
+    raise RuntimeError("request retries exhausted")
+
+def items(payload,*keys):
+    if isinstance(payload,list): return [x for x in payload if isinstance(x,dict)]
+    if isinstance(payload,dict):
+        for k in keys:
+            if isinstance(payload.get(k),list): return [x for x in payload[k] if isinstance(x,dict)]
+    return []
+
+def asset_match(text):
+    text=text.lower()
+    for asset,aliases in ASSETS.items():
+        if any(re.search(r"(?<![a-z0-9])"+re.escape(a)+r"(?![a-z0-9])",text) for a in aliases): return asset
+    return None
+
+def probability(value):
+    try: n=float(value)
+    except (TypeError,ValueError): return None
+    return n if 0<=n<=1 else None
+
+def epoch(value,default):
+    if value is None: return int(default.timestamp())
+    if isinstance(value,int): return value
+    d=dt.datetime.fromisoformat(value.replace("Z","+00:00"))
+    if d.tzinfo is None: d=d.replace(tzinfo=dt.timezone.utc)
+    return int(d.timestamp())
+
+class Store:
+    def __init__(self,path,backend):
+        self.backend=backend
+        if backend=="sqlite":
+            self.db=sqlite3.connect(path); self.db.execute("PRAGMA journal_mode=WAL")
+        else:
+            try: import duckdb; self.db=duckdb.connect(path)
+            except ImportError as e: raise SystemExit("Install DuckDB with: pip install duckdb") from e
+        self.db.execute("""CREATE TABLE IF NOT EXISTS market_probability_history(
+          provider VARCHAR, asset VARCHAR, market_id VARCHAR, token_id VARCHAR DEFAULT '',
+          market_title VARCHAR, observed_at TIMESTAMP, interval_minutes INTEGER,
+          implied_probability DOUBLE, raw_price DOUBLE, metadata_json VARCHAR,
+          PRIMARY KEY(provider,market_id,token_id,observed_at))""")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS market_ingest_runs(
+          run_id VARCHAR PRIMARY KEY, provider VARCHAR, asset VARCHAR, started_at TIMESTAMP,
+          finished_at TIMESTAMP, rows_written BIGINT, status VARCHAR, error VARCHAR)""")
+    def insert(self,row):
+        sql="INSERT OR IGNORE INTO market_probability_history VALUES(?,?,?,?,?,?,?,?,?,?)"
+        before=self.db.total_changes if self.backend=="sqlite" else self.db.execute("SELECT COUNT(*) FROM market_probability_history").fetchone()[0]
+        self.db.execute(sql,row); self.db.commit()
+        after=self.db.total_changes if self.backend=="sqlite" else self.db.execute("SELECT COUNT(*) FROM market_probability_history").fetchone()[0]
+        return int(after-before)
+    def close(self): self.db.close()
+
+def paginate(base,path,params,keys):
+    cursor=None
+    for _ in range(100):
+        q=dict(params)
+        if cursor: q["cursor"]=cursor
+        p=get_json(base+path+"?"+urllib.parse.urlencode(q))
+        batch=items(p,*keys); yield from batch
+        cursor=(p.get("cursor") or p.get("next_cursor")) if isinstance(p,dict) else None
+        if not cursor or not batch: break
+
+def kalshi_cutoff():
+    """Fetch Kalshi's moving archive boundary on every run; timestamps are RFC3339."""
+    payload=get_json(KALSHI+"/historical/cutoff")
+    value=payload.get("market_settled_ts") or payload.get("market_settled_at")
+    if not value: raise RuntimeError("Kalshi historical cutoff response has no market settlement cutoff")
+    return epoch(value,dt.datetime.now(dt.timezone.utc))
+
+def kalshi_markets(asset,start,end):
+    found={}
+    # The historical markets endpoint is cursor-paginated and does not accept
+    # the live endpoint's min_close_ts/max_close_ts filters.
+    for path,params in (("/markets",{"limit":1000,"min_close_ts":start,"max_close_ts":end}),
+                        ("/historical/markets",{"limit":1000})):
+        try:
+            for m in paginate(KALSHI,path,params,("markets",)):
+                title=" ".join(str(m.get(k) or "") for k in ("title","subtitle","ticker","event_ticker","series_ticker"))
+                if asset_match(title)==asset and m.get("ticker"): found[str(m["ticker"])]=m
+        except Exception as e: logging.warning("Kalshi discovery %s %s: %s",asset,path,e)
+    return list(found.values())
+
+def kalshi_candles(m,start,end,interval,cutoff):
+    ticker=str(m["ticker"]); series=m.get("series_ticker"); out=[]
+    settled=m.get("settlement_ts") or m.get("settled_time") or m.get("close_time")
+    try: archived=bool(settled) and epoch(settled,dt.datetime.now(dt.timezone.utc)) < cutoff
+    except (ValueError,TypeError): archived=False
+    step=KALSHI_PERIODS*interval*60; cursor=start
+    while cursor<end:
+        stop=min(end,cursor+step)
+        q=urllib.parse.urlencode({"start_ts":cursor,"end_ts":stop,"period_interval":interval})
+        if archived:
+            url=KALSHI+"/historical/markets/"+urllib.parse.quote(ticker,safe="")+"/candlesticks?"+q
+            p=get_json(url)
+        else:
+            if not series: raise RuntimeError("Live Kalshi market missing series_ticker: "+ticker)
+            url=KALSHI+"/series/"+urllib.parse.quote(str(series),safe="")+"/markets/"+urllib.parse.quote(ticker,safe="")+"/candlesticks?"+q
+            try: p=get_json(url)
+            except urllib.error.HTTPError as e:
+                if e.code!=404: raise
+                p=get_json(KALSHI+"/historical/markets/"+urllib.parse.quote(ticker,safe="")+"/candlesticks?"+q)
+        batch=items(p,"candlesticks")
+        if isinstance(p,dict) and not batch and isinstance(p.get("market_candlesticks"),list):
+            for group in p["market_candlesticks"]: batch.extend(items(group,"candlesticks"))
+        out.extend(batch); cursor=stop+1; time.sleep(.08)
+    return out
+
+def ingest_kalshi(store,asset,start,end,interval):
+    count=0; cutoff=kalshi_cutoff()
+    for m in kalshi_markets(asset,start,end):
+        for c in kalshi_candles(m,start,end,interval,cutoff):
+            raw=next((c.get(k) for k in ("price","close","yes_price","close_price") if c.get(k) is not None),None)
+            p=probability(raw)
+            if p is None and raw is not None:
+                try:
+                    cents=float(raw); p=cents/100 if 0<=cents<=100 else None
+                except (TypeError,ValueError): pass
+            ts=c.get("end_period_ts") or c.get("ts") or c.get("timestamp")
+            if p is None or ts is None: continue
+            stamp=dt.datetime.fromtimestamp(int(ts),dt.timezone.utc).replace(tzinfo=None)
+            count+=store.insert(("kalshi",asset,str(m["ticker"]),"",str(m.get("title") or ""),
+              stamp,interval,p,float(raw) if raw is not None else None,json.dumps({"candle":c},default=str)))
+    return count
+
+def poly_markets(asset):
+    found={}
+    for closed in ("false","true"):
+        offset=0
+        for _ in range(50):
+            q=urllib.parse.urlencode({"limit":200,"offset":offset,"closed":closed,"active":"false" if closed=="true" else "true"})
+            batch=items(get_json(GAMMA+"/markets?"+q),"markets")
+            if not batch: break
+            for m in batch:
+                title=" ".join(str(m.get(k) or "") for k in ("question","title","slug","description"))
+                mid=m.get("conditionId") or m.get("id")
+                if asset_match(title)==asset and mid: found[str(mid)]=m
+            if len(batch)<200: break
+            offset+=len(batch); time.sleep(.08)
+    return list(found.values())
+
+def tokens(m):
+    raw=m.get("clobTokenIds") or m.get("clob_token_ids") or []
+    if isinstance(raw,str):
+        try: raw=json.loads(raw)
+        except json.JSONDecodeError: raw=[raw]
+    return [str(x) for x in raw if x]
+
+def poly_history(token,start,end,fidelity):
+    out=[]; cursor=start
+    while cursor<end:
+        stop=min(end,cursor+POLY_CHUNK)
+        q=urllib.parse.urlencode({"market":token,"startTs":cursor,"endTs":stop,"fidelity":fidelity})
+        out.extend(items(get_json(CLOB+"/prices-history?"+q),"history"))
+        cursor=stop+1; time.sleep(.08)
+    return out
+
+def ingest_poly(store,asset,start,end,fidelity):
+    count=0
+    for m in poly_markets(asset):
+        mid=str(m.get("conditionId") or m.get("id")); title=str(m.get("question") or m.get("title") or "")
+        for token in tokens(m):
+            for point in poly_history(token,start,end,fidelity):
+                p=probability(point.get("p")); ts=point.get("t")
+                if p is None or ts is None: continue
+                stamp=dt.datetime.fromtimestamp(int(ts),dt.timezone.utc).replace(tzinfo=None)
+                count+=store.insert(("polymarket",asset,mid,token,title,stamp,fidelity,p,float(point["p"]),json.dumps({"market":m},default=str)))
+    return count
+
+def main(argv=None):
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--db",default="jarvis_market_history.sqlite")
+    ap.add_argument("--backend",choices=("sqlite","duckdb"),default="sqlite")
+    ap.add_argument("--assets",nargs="+",choices=tuple(ASSETS),default=list(ASSETS))
+    ap.add_argument("--providers",nargs="+",choices=("kalshi","polymarket"),default=["kalshi","polymarket"])
+    ap.add_argument("--start"); ap.add_argument("--end")
+    ap.add_argument("--interval",type=int,choices=(1,60,1440),default=60)
+    ap.add_argument("--fidelity",type=int,default=60)
+    ap.add_argument("--dry-run",action="store_true"); ap.add_argument("--verbose",action="store_true")
+    a=ap.parse_args(argv); logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO)
+    end=epoch(a.end,dt.datetime.now(dt.timezone.utc)); start=epoch(a.start,dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=30))
+    if start>=end or a.fidelity<1: ap.error("start must precede end and fidelity must be positive")
+    store=Store(a.db,a.backend); failures=0
+    try:
+        for provider in a.providers:
+            for asset in a.assets:
+                started=dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+                run_id=provider+":"+asset+":"+str(int(started.timestamp()))
+                try:
+                    if a.dry_run:
+                        if provider=="kalshi": kalshi_cutoff(); count=len(kalshi_markets(asset,start,end))
+                        else: count=len(poly_markets(asset))
+                    elif provider=="kalshi": count=ingest_kalshi(store,asset,start,end,a.interval)
+                    else: count=ingest_poly(store,asset,start,end,a.fidelity)
+                    status="dry_run" if a.dry_run else "success"; error=None
+                    logging.info("%s %s: %s markets/rows=%d",provider,asset,status,count)
+                except Exception as e:
+                    failures+=1; count=0; status="failed"; error=str(e)[:1000]
+                    logging.exception("%s %s failed",provider,asset)
+                store.db.execute("INSERT INTO market_ingest_runs VALUES(?,?,?,?,?,?,?,?)",
+                  (run_id,provider,asset,started,dt.datetime.now(dt.timezone.utc).replace(tzinfo=None),count,status,error))
+                store.db.commit()
+    finally: store.close()
+    return 1 if failures else 0
+
+if __name__=="__main__": sys.exit(main())

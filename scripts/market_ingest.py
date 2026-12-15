@@ -68,6 +68,7 @@ def epoch(value,default):
 class Store:
     def __init__(self,path,backend,expected_database=None,max_database_size_gb=4.0):
         self.backend=backend
+        self._pending=0
         if backend=="sqlite":
             self.db=sqlite3.connect(path); self.db.execute("PRAGMA journal_mode=WAL")
         elif backend=="duckdb":
@@ -114,14 +115,20 @@ class Store:
                   VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                   ON CONFLICT(provider,market_id,token_id,observed_at,interval_minutes) DO NOTHING""",row)
                 inserted=cur.rowcount
-            self.db.commit()
+            self._pending+=1
+            if self._pending>=100: self.commit()
             return int(inserted)
         sql="INSERT OR IGNORE INTO market_probability_history VALUES(?,?,?,?,?,?,?,?,?,?)"
         before=self.db.total_changes if self.backend=="sqlite" else self.db.execute("SELECT COUNT(*) FROM market_probability_history").fetchone()[0]
         self.db.execute(sql,row); self.db.commit()
         after=self.db.total_changes if self.backend=="sqlite" else self.db.execute("SELECT COUNT(*) FROM market_probability_history").fetchone()[0]
         return int(after-before)
-    def close(self): self.db.close()
+    def commit(self):
+        self.db.commit()
+        self._pending=0
+    def close(self):
+        self.commit()
+        self.db.close()
 
 def paginate(base,path,params,keys):
     cursor=None
@@ -378,6 +385,9 @@ def main(argv=None):
                 except Exception as e:
                     failures+=1; count=0; status="failed"; error=str(e)[:1000]
                     logging.exception("%s %s failed",provider,asset)
+                # Commit this asset's batch before writing its run marker. Partial
+                # rows remain idempotent if an API request fails and the run retries.
+                store.commit()
                 run_row=(run_id,provider,asset,started,dt.datetime.now(dt.timezone.utc).replace(tzinfo=None),count,status,error)
                 if a.backend=="postgres":
                     store.db.execute("INSERT INTO market_ingest_runs VALUES(%s,%s,%s,%s,%s,%s,%s,%s)",run_row)

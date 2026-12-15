@@ -1,0 +1,25 @@
+import importlib.util, pathlib, tempfile, unittest, datetime
+p=pathlib.Path(__file__).resolve().parents[1]/"scripts"/"market_ingest.py"
+spec=importlib.util.spec_from_file_location("market_ingest",p)
+m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+
+class IngestTests(unittest.TestCase):
+ def test_word_boundary_asset_classification(self):
+  self.assertEqual(m.asset_match("Bitcoin market"),"BTC")
+  self.assertEqual(m.asset_match("ETH price"),"ETH")
+  self.assertIsNone(m.asset_match("whether price rises"))
+ def test_probability_range(self):
+  self.assertEqual(m.probability("0.72"),0.72)
+  self.assertIsNone(m.probability(72))
+  self.assertIsNone(m.probability(-0.1))
+ def test_sqlite_idempotent_insert(self):
+  with tempfile.TemporaryDirectory() as d:
+   s=m.Store(str(pathlib.Path(d)/"test.db"),"sqlite")
+   row=("poly","BTC","condition","token","Bitcoin",datetime.datetime(2026,1,1),60,.72,.72,"{}")
+   self.assertEqual(s.insert(row),1); self.assertEqual(s.insert(row),0)
+   self.assertEqual(s.db.execute("select count(*) from market_probability_history").fetchone()[0],1)
+   s.close()
+ def test_chunk_caps(self):
+  self.assertEqual(m.POLY_CHUNK,15*86400); self.assertLessEqual(m.KALSHI_PERIODS,5000)
+
+if __name__=="__main__": unittest.main()

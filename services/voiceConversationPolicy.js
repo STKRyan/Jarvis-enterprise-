@@ -1,6 +1,6 @@
 'use strict';
 
-const WAKE_PREFIX = /^(?:hey|hi|hello|okay|ok)?\s*jarvis\b[\s,:.!?—-]*/i;
+const WAKE_PREFIX = /^(?:(?:hey|hi|hello|okay|ok)[\s,]+)?jarvis\b[\s,:.!?—-]*/i;
 
 function stripJarvisWakePhrase(value) {
   return String(value || '').trim().replace(WAKE_PREFIX, '').trim();

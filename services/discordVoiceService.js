@@ -239,6 +239,8 @@ class DiscordVoiceService extends EventEmitter {
     this.controlPollTimer = null;
     this.controlPollBusy = false;
     this.proactiveVoiceEnabled = String(process.env.JARVIS_VOICE_PROACTIVE || '').toLowerCase() === 'true';
+    this.voiceChannelsCache = [];
+    this.voiceChannelsFetchedAt = 0;
     this.signalHandler = signal => this.publishSignal(signal);
     this.messageHandler = message => { void this.handleCommand(message); };
     this.speakingHandler = userId => this.handleSpeaking(userId);
@@ -582,14 +584,17 @@ class DiscordVoiceService extends EventEmitter {
   async getControlSnapshot() {
     const guildId = process.env.DISCORD_GUILD_ID;
     const guild = this.client && guildId ? await this.client.guilds.fetch(guildId).catch(() => null) : null;
-    let channels = [];
-    if (guild) {
+    if (guild && Date.now() - this.voiceChannelsFetchedAt > 30_000) {
       const collection = await guild.channels.fetch().catch(() => null);
-      channels = collection ? [...collection.values()]
-        .filter(channel => channel && [ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type))
-        .map(channel => ({ id: channel.id, name: channel.name, type: channel.type === ChannelType.GuildStageVoice ? 'stage' : 'voice' }))
-        .sort((a, b) => a.name.localeCompare(b.name)) : [];
+      if (collection) {
+        this.voiceChannelsCache = [...collection.values()]
+          .filter(channel => channel && [ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type))
+          .map(channel => ({ id: channel.id, name: channel.name, type: channel.type === ChannelType.GuildStageVoice ? 'stage' : 'voice' }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        this.voiceChannelsFetchedAt = Date.now();
+      }
     }
+    const channels = this.voiceChannelsCache;
     return {
       online: Boolean(this.started && this.client?.user),
       botName: this.client?.user?.username || null,

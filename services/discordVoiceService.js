@@ -38,7 +38,7 @@ const MAX_QUEUE = 20;
 const MAX_SPEECH_CHARS = 240;
 const DEDUPE_TTL_MS = 10 * 60 * 1000;
 const EXPECTED_APPLICATION_ID = '1581413296446378006';
-const EXPECTED_VOICE_CHANNEL_ID = '1575642619349041244';
+const { shouldRespondToVoice, stripJarvisWakePhrase } = require('./voiceConversationPolicy');
 const SNOWFLAKE_PATTERN = /^\d{17,20}$/;
 const MAX_UTTERANCE_BYTES = 48_000 * 2 * 2 * 15;
 const MAX_TRANSCRIPTION_QUEUE = 4;
@@ -225,11 +225,12 @@ class DiscordVoiceService extends EventEmitter {
     this.messageHandler = message => { void this.handleCommand(message); };
     this.speakingHandler = userId => this.handleSpeaking(userId);
     this.voiceStateHandler = (oldState, newState) => {
-      if (this.listening && newState.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID) {
+      const activeChannelId = this.connection?.joinConfig?.channelId || process.env.DISCORD_VOICE_CHANNEL_ID;
+      if (this.listening && newState.channelId !== activeChannelId) {
         this.withdrawConsent(oldState.id);
       }
       if (newState.id === this.client?.user?.id &&
-          newState.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID &&
+          newState.channelId !== activeChannelId &&
           this.started && this.autoJoinEnabled) {
         this.waitingForExistingSession = false;
         this.scheduleReconnect();
@@ -364,34 +365,23 @@ class DiscordVoiceService extends EventEmitter {
 
   async joinChannelOnce(guildId, channelId) {
     const configuredGuildId = this.validateSnowflake(process.env.DISCORD_GUILD_ID, 'DISCORD_GUILD_ID');
-    const configuredChannelId = this.validateSnowflake(process.env.DISCORD_VOICE_CHANNEL_ID, 'DISCORD_VOICE_CHANNEL_ID');
     this.validateSnowflake(guildId, 'requested guild ID');
-    this.validateSnowflake(channelId, 'requested voice channel ID');
+    const requestedChannelId = this.validateSnowflake(channelId, 'requested voice channel ID');
+    const configuredChannelId = process.env.DISCORD_VOICE_CHANNEL_ID || null;
 
     const idCheck = {
       configuredChannelId,
-      requestedChannelId: channelId,
-      expectedChannelId: EXPECTED_VOICE_CHANNEL_ID,
+      requestedChannelId,
       configuredGuildId,
       requestedGuildId: guildId,
       validation: 'pending',
     };
     console.info('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_check', ...idCheck }));
 
-    if (configuredChannelId !== EXPECTED_VOICE_CHANNEL_ID) {
-      idCheck.validation = 'failed_configured_channel_mismatch';
-      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
-      throw new Error('DISCORD_VOICE_CHANNEL_ID must equal the approved voice channel ID');
-    }
     if (guildId !== configuredGuildId) {
       idCheck.validation = 'failed_guild_mismatch';
       console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
-      throw new Error('Join rejected: requested guild does not match DISCORD_GUILD_ID');
-    }
-    if (channelId !== configuredChannelId || channelId !== EXPECTED_VOICE_CHANNEL_ID) {
-      idCheck.validation = 'failed_requested_channel_mismatch';
-      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
-      throw new Error('Join rejected: requested channel does not match the approved DISCORD_VOICE_CHANNEL_ID');
+      throw new Error('Join rejected: requested guild does not match the configured DISCORD_GUILD_ID');
     }
     if (!this.client?.user || this.client.user.id !== EXPECTED_APPLICATION_ID) {
       idCheck.validation = 'failed_bot_identity';
@@ -405,7 +395,7 @@ class DiscordVoiceService extends EventEmitter {
       console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck, fetchedGuildId: guild?.id || null }));
       throw new Error('Fetched guild does not match DISCORD_GUILD_ID');
     }
-    const channel = await guild.channels.fetch(configuredChannelId);
+    const channel = await guild.channels.fetch(requestedChannelId);
     idCheck.fetchedChannelId = channel?.id || null;
     idCheck.fetchedChannelGuildId = channel?.guildId || null;
     if (!channel || ![ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type)) {
@@ -477,7 +467,7 @@ class DiscordVoiceService extends EventEmitter {
 
     console.info('[discord-voice]', JSON.stringify({
       event: 'voice_join_attempt',
-      configuredChannelId,
+      configuredChannelId: channelId,
       requestedChannelId: channelId,
       fetchedChannelId: channel.id,
       guildId: guild.id,
@@ -760,7 +750,7 @@ class DiscordVoiceService extends EventEmitter {
           await message.reply('Transcription is not active. Ask a moderator to start it with !listen.');
           return;
         }
-        if (message.member?.voice?.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID) {
+        if (message.member?.voice?.channelId !== this.connection?.joinConfig?.channelId) {
           await message.reply('Join the configured voice channel before opting in.');
           return;
         }
@@ -1001,16 +991,25 @@ class DiscordVoiceService extends EventEmitter {
         transcript = String(transcription.text || '').trim().slice(0, MAX_TRANSCRIPT_CHARS);
       }
       if (!transcript || !this.listening || session !== this.listenSession || !this.consentedUsers.has(userId)) return;
-      await this.transcriptChannel.send({
-        content: `**${displayName || userId}:** ${transcript}`,
-        allowedMentions: { parse: [] },
-      });
-      const reply = await this.generateVoiceReply(userId, transcript);
-      if (reply && this.listening && session === this.listenSession && this.consentedUsers.has(userId)) {
+      const postTranscripts = String(process.env.JARVIS_VOICE_POST_TRANSCRIPTS || '').toLowerCase() === 'true';
+      if (postTranscripts && this.transcriptChannel) {
         await this.transcriptChannel.send({
-          content: `**JARVIS → ${displayName || userId}:** ${reply}`,
+          content: `**${displayName || userId}:** ${transcript}`,
           allowedMentions: { parse: [] },
         });
+      }
+
+      // Wake-word mode is the safe default. Proactive comments require an explicit env opt-in.
+      if (!shouldRespondToVoice(transcript)) return;
+      const prompt = stripJarvisWakePhrase(transcript) || 'Hello Jarvis. What can you help me with?';
+      const reply = await this.generateVoiceReply(userId, prompt);
+      if (reply && this.listening && session === this.listenSession && this.consentedUsers.has(userId)) {
+        if (postTranscripts && this.transcriptChannel) {
+          await this.transcriptChannel.send({
+            content: `**JARVIS → ${displayName || userId}:** ${reply}`,
+            allowedMentions: { parse: [] },
+          });
+        }
         if (this.queue.length >= MAX_QUEUE) this.queue.shift();
         this.queue.push(reply);
         void this.playNext();

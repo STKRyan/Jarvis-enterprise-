@@ -401,12 +401,12 @@ class DiscordVoiceService extends EventEmitter {
     if (!channel || ![ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type)) {
       idCheck.validation = 'failed_channel_missing_or_not_voice';
       console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
-      throw new Error('Configured target is missing or is not a voice or stage channel');
+      throw new Error('Requested target is missing or is not a voice or stage channel');
     }
     if (channel.guildId !== configuredGuildId) {
       idCheck.validation = 'failed_channel_wrong_guild';
       console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
-      throw new Error('Configured voice channel does not belong to DISCORD_GUILD_ID');
+      throw new Error('Requested voice channel does not belong to DISCORD_GUILD_ID');
     }
     idCheck.validation = 'passed';
     console.info('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
@@ -431,7 +431,7 @@ class DiscordVoiceService extends EventEmitter {
     console.info('[discord-voice]', JSON.stringify({
       event: 'voice_permission_audit',
       guildId: configuredGuildId,
-      channelId: configuredChannelId,
+      channelId: channel.id,
       channelName: channel.name,
       botId: botMember.id,
       applicationId: this.client.application?.id || EXPECTED_APPLICATION_ID,
@@ -447,7 +447,7 @@ class DiscordVoiceService extends EventEmitter {
       const error = new Error('Could not resolve the bot member permissions for the configured voice channel');
       this.logError('channel_permission_check', error, {
         guildId: configuredGuildId,
-        channelId: configuredChannelId,
+        channelId: channel.id,
         isAdministrator,
         missingPermissions,
       });
@@ -457,7 +457,7 @@ class DiscordVoiceService extends EventEmitter {
       const error = new Error(`Bot is missing effective channel permissions: ${missingPermissions.join(', ')}`);
       this.logError('channel_permission_check', error, {
         guildId: configuredGuildId,
-        channelId: configuredChannelId,
+        channelId: channel.id,
         isAdministrator,
         effectivePermissions: permissions.toArray(),
         missingPermissions,
@@ -481,7 +481,7 @@ class DiscordVoiceService extends EventEmitter {
         current.joinConfig?.channelId === channel.id) {
       this.connection = current;
       current.on('error', error => {
-        this.logError('voice_connection', error, { guildId: configuredGuildId, channelId: configuredChannelId });
+        this.logError('voice_connection', error, { guildId: configuredGuildId, channelId: channel.id });
         if (current.state.status !== VoiceConnectionStatus.Ready) this.scheduleReconnect();
       });
       try {
@@ -493,7 +493,7 @@ class DiscordVoiceService extends EventEmitter {
         return channel;
       } catch (error) {
         this.logError('existing_voice_connection_not_ready', error, {
-          guildId: configuredGuildId, channelId: configuredChannelId,
+          guildId: configuredGuildId, channelId: channel.id,
         });
         current.destroy();
         if (this.connection === current) this.connection = null;
@@ -512,7 +512,7 @@ class DiscordVoiceService extends EventEmitter {
     });
     this.connection.subscribe(this.player);
     this.connection.on('error', error => {
-      this.logError('voice_connection', error, { guildId: configuredGuildId, channelId: configuredChannelId });
+      this.logError('voice_connection', error, { guildId: configuredGuildId, channelId: channel.id });
       if (this.connection?.state?.status !== VoiceConnectionStatus.Ready) this.scheduleReconnect();
     });
     this.connection.on('stateChange', (oldState, newState) => {
@@ -521,7 +521,7 @@ class DiscordVoiceService extends EventEmitter {
         from: oldState.status,
         to: newState.status,
         guildId: configuredGuildId,
-        channelId: configuredChannelId,
+        channelId: channel.id,
         timestamp: new Date().toISOString(),
       }));
     });
@@ -533,7 +533,7 @@ class DiscordVoiceService extends EventEmitter {
           entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
         ]);
       } catch (error) {
-        this.logError('voice_disconnected', error, { guildId: configuredGuildId, channelId: configuredChannelId });
+        this.logError('voice_disconnected', error, { guildId: configuredGuildId, channelId: channel.id });
         try { connection.destroy(); } catch (_) { /* already destroyed */ }
         if (this.connection === connection) this.connection = null;
         this.stopListening();
@@ -547,7 +547,7 @@ class DiscordVoiceService extends EventEmitter {
     } catch (error) {
       this.logError('voice_ready_timeout', error, {
         guildId: configuredGuildId,
-        channelId: configuredChannelId,
+        channelId: channel.id,
         connectionState: this.connection?.state?.status || null,
       });
       throw error;

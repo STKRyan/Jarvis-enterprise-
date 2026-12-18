@@ -352,6 +352,8 @@ class DiscordVoiceService extends EventEmitter {
       if (existingVoiceChannel) {
         this.waitingForExistingSession = true;
         console.warn('[discord-voice] Existing bot voice session detected; this instance will wait until it disconnects before taking ownership.');
+        // Keep the poller ready; it remains idle until this process becomes the voice owner.
+        this.startControlPolling();
         return true;
       }
 

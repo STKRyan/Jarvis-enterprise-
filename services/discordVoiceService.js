@@ -630,6 +630,7 @@ class DiscordVoiceService extends EventEmitter {
         let error = null;
         try {
           if (command.action === 'join') {
+            this.autoJoinEnabled = true;
             const channel = await this.joinChannel(process.env.DISCORD_GUILD_ID, command.channelId);
             result = { joined: true, channelId: channel.id, channelName: channel.name };
           } else if (command.action === 'listen_start') {
@@ -919,6 +920,7 @@ class DiscordVoiceService extends EventEmitter {
   }
 
   async startListeningFromControl(channelId) {
+    this.autoJoinEnabled = true;
     const guildId = this.validateSnowflake(process.env.DISCORD_GUILD_ID, 'DISCORD_GUILD_ID');
     const requestedChannelId = this.validateSnowflake(channelId, 'requested voice channel ID');
     if (!this.connection || this.connection.joinConfig?.channelId !== requestedChannelId ||

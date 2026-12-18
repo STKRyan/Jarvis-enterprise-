@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { pcmToWav, toAnnouncement, downsample48kStereoTo16kMono } = require('../services/discordVoiceService');
+const { pcmToWav, toAnnouncement, downsample48kStereoTo16kMono, normalizeControlBaseUrl } = require('../services/discordVoiceService');
 
 function signal(overrides = {}) {
   return {
@@ -62,4 +62,10 @@ test('downsamples 48 kHz stereo PCM to 16 kHz mono without changing average ampl
 
 test('rejects malformed Discord stereo PCM before transcription', () => {
   assert.throws(() => downsample48kStereoTo16kMono(Buffer.alloc(3)), /stereo PCM/);
+});
+
+test('normalizes the website API base URL without regex parsing', () => {
+  assert.equal(normalizeControlBaseUrl('https://example.test///'), 'https://example.test');
+  assert.equal(normalizeControlBaseUrl('https://example.test'), 'https://example.test');
+  assert.equal(normalizeControlBaseUrl(''), 'https://jarvis-enterpris.onrender.com');
 });

@@ -101,8 +101,7 @@ async function getGeminiClients() {
 }
 
 async function requestJarvisApi(route, payload) {
-  let baseUrl = process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com';
-  while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1);
+  const baseUrl = normalizeControlBaseUrl(process.env.JARVIS_MARKET_API_URL);
   const token = process.env.JARVIS_WORKER_SHARED_TOKEN || process.env.VOICE_SERVICE_TOKEN;
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
   if (token) headers.Authorization = 'Bearer ' + token;
@@ -115,6 +114,12 @@ async function requestJarvisApi(route, payload) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `Jarvis AI API returned HTTP ${response.status}`);
   return data;
+}
+
+function normalizeControlBaseUrl(value) {
+  let baseUrl = String(value || 'https://jarvis-enterpris.onrender.com').trim();
+  while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1);
+  return baseUrl;
 }
 
 async function requestJarvisControl(route, method = 'GET', payload) {
@@ -1326,4 +1331,4 @@ class DiscordVoiceService extends EventEmitter {
   }
 }
 
-module.exports = { DiscordVoiceService, downsample48kStereoTo16kMono, marketScanToSignal, pcmToWav, toAnnouncement };
+module.exports = { DiscordVoiceService, downsample48kStereoTo16kMono, marketScanToSignal, normalizeControlBaseUrl, pcmToWav, toAnnouncement };

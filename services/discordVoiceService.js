@@ -1096,9 +1096,14 @@ class DiscordVoiceService extends EventEmitter {
           audioBytes = Buffer.from(remote.audioBase64, 'base64');
           mimeType = String(remote.mimeType || 'audio/wav').toLowerCase();
         } else {
-          throw new Error(remote.reason || 'Jarvis AI web service returned no speech audio.');
+          const error = new Error(remote.reason || 'Jarvis AI web service returned no speech audio.');
+          if (remote.quotaCooldown === true) error.quotaCooldown = true;
+          throw error;
         }
       } catch (remoteError) {
+        // Do not bypass the website's shared Gemini cooldown by immediately retrying Gemini here.
+        // The website endpoint tries the configured OpenAI speech fallback before reporting cooldown.
+        if (remoteError?.quotaCooldown === true) throw remoteError;
         if (!process.env.GEMINI_API_KEY?.trim()) throw remoteError;
         const { tts } = await getGeminiClients();
         const speech = await tts.models.generateContent({
@@ -1121,8 +1126,9 @@ class DiscordVoiceService extends EventEmitter {
         mimeType = String(audioPart.inlineData.mimeType || 'audio/pcm;rate=24000').toLowerCase();
       }
       if (!audioBytes?.length) throw new Error('Jarvis speech generation returned empty audio.');
-      if (mimeType.includes('wav')) await fs.writeFile(audioFile, audioBytes);
-      else {
+      if (mimeType.includes('wav') || mimeType.includes('mpeg') || mimeType.includes('mp3')) {
+        await fs.writeFile(audioFile, audioBytes);
+      } else {
         const sampleRate = Number(mimeType.match(/rate=(\\d+)/)?.[1] || 24_000);
         const channels = /stereo|channels=2/.test(mimeType) ? 2 : 1;
         await fs.writeFile(audioFile, pcmToWav(audioBytes, sampleRate, channels));

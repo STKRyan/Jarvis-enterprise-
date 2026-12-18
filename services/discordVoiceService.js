@@ -101,7 +101,8 @@ async function getGeminiClients() {
 }
 
 async function requestJarvisApi(route, payload) {
-  const baseUrl = (process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com').replace(/\/+$/, '');
+  let baseUrl = process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com';
+  while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1);
   const token = process.env.JARVIS_WORKER_SHARED_TOKEN || process.env.VOICE_SERVICE_TOKEN;
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
   if (token) headers.Authorization = 'Bearer ' + token;

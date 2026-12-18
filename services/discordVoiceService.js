@@ -153,7 +153,7 @@ function marketScanToSignal(market, interval, now = Date.now()) {
   const threshold = asset === 'BTC' ? 70 : 78;
   if (!timeframe || !asset || !['BUY', 'SELL'].includes(direction) ||
       score === null || score < threshold || score > 100 ||
-      price === null || price <= 0 || market.source === 'unavailable') return null;
+      price === null || price <= 0 || market.source !== 'verified') return null;
   const roundStart = Math.floor(now / (timeframe * 60_000)) * timeframe * 60_000;
   return {
     id: `market-scan-${asset}-${timeframe}-${roundStart}`,
@@ -695,7 +695,7 @@ class DiscordVoiceService extends EventEmitter {
   async pollMarketSignals() {
     if (this.marketPollBusy || !this.started) return;
     this.marketPollBusy = true;
-    const baseUrl = (process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com').replace(/\/+$/, '');
+    const baseUrl = (process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterprises-web.onrender.com').replace(/\/+$/, '');
     try {
       for (const interval of ['5m', '15m']) {
         const response = await fetch(`${baseUrl}/api/market/scan?interval=${interval}`, {

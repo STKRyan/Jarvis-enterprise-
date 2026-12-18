@@ -10,7 +10,7 @@ const {
 } = require('../services/voiceConversationPolicy');
 
 test('recognizes direct Jarvis wake phrases', () => {
-  for (const phrase of ['Jarvis, what is BTC doing?', 'Hey Jarvis!', 'Okay Jarvis can you check ETH?', 'Hi Jarvis']) {
+  for (const phrase of ['Jarvis, what is BTC doing?', 'Hey Jarvis!', 'Okay Jarvis can you check ETH?', 'Hi Jarvis', 'Hey, Jarvis, can you check BTC?']) {
     assert.equal(isJarvisAddressed(phrase), true, phrase);
   }
 });

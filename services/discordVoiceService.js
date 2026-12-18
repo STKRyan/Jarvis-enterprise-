@@ -118,7 +118,8 @@ async function requestJarvisApi(route, payload) {
 }
 
 async function requestJarvisControl(route, method = 'GET', payload) {
-  const baseUrl = (process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com').replace(/\\/+$/, '');
+  let baseUrl = process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com';
+  while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1);
   const token = process.env.JARVIS_WORKER_SHARED_TOKEN || process.env.VOICE_SERVICE_TOKEN;
   if (!token) throw new Error('JARVIS_WORKER_SHARED_TOKEN is required for Discord voice controls.');
   const response = await fetch(baseUrl + route, {

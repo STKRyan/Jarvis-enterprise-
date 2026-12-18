@@ -116,6 +116,21 @@ async function requestJarvisApi(route, payload) {
   return data;
 }
 
+async function requestJarvisControl(route, method = 'GET', payload) {
+  const baseUrl = (process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com').replace(/\\/+$/, '');
+  const token = process.env.JARVIS_WORKER_SHARED_TOKEN || process.env.VOICE_SERVICE_TOKEN;
+  if (!token) throw new Error('JARVIS_WORKER_SHARED_TOKEN is required for Discord voice controls.');
+  const response = await fetch(baseUrl + route, {
+    method,
+    headers: { Authorization: 'Bearer ' + token, Accept: 'application/json', ...(payload ? { 'Content-Type': 'application/json' } : {}) },
+    ...(payload ? { body: JSON.stringify(payload) } : {}),
+    signal: AbortSignal.timeout(12_000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Jarvis voice control API returned HTTP ${response.status}`);
+  return data;
+}
+
 function numberOrNull(value) {
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
@@ -221,6 +236,9 @@ class DiscordVoiceService extends EventEmitter {
     this.marketPollTimer = null;
     this.marketPollBusy = false;
     this.marketPollLastErrorAt = 0;
+    this.controlPollTimer = null;
+    this.controlPollBusy = false;
+    this.proactiveVoiceEnabled = String(process.env.JARVIS_VOICE_PROACTIVE || '').toLowerCase() === 'true';
     this.signalHandler = signal => this.publishSignal(signal);
     this.messageHandler = message => { void this.handleCommand(message); };
     this.speakingHandler = userId => this.handleSpeaking(userId);
@@ -341,6 +359,7 @@ class DiscordVoiceService extends EventEmitter {
       this.waitingForExistingSession = false;
       this.reconnectAttempts = 0;
       this.startMarketSignalPolling();
+      this.startControlPolling();
       this.emit('ready');
       return true;
     } catch (error) {
@@ -556,6 +575,98 @@ class DiscordVoiceService extends EventEmitter {
     // Resume announcements that arrived while the Discord transport was reconnecting.
     void this.playNext();
     return channel;
+  }
+
+  async getControlSnapshot() {
+    const guildId = process.env.DISCORD_GUILD_ID;
+    const guild = this.client && guildId ? await this.client.guilds.fetch(guildId).catch(() => null) : null;
+    let channels = [];
+    if (guild) {
+      const collection = await guild.channels.fetch().catch(() => null);
+      channels = collection ? [...collection.values()]
+        .filter(channel => channel && [ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type))
+        .map(channel => ({ id: channel.id, name: channel.name, type: channel.type === ChannelType.GuildStageVoice ? 'stage' : 'voice' }))
+        .sort((a, b) => a.name.localeCompare(b.name)) : [];
+    }
+    return {
+      online: Boolean(this.started && this.client?.user),
+      botName: this.client?.user?.username || null,
+      guildId: guildId || null,
+      connected: this.connection?.state?.status === VoiceConnectionStatus.Ready,
+      connectionState: this.connection?.state?.status || 'offline',
+      channelId: this.connection?.joinConfig?.channelId || null,
+      listening: this.listening,
+      proactive: this.proactiveVoiceEnabled,
+      consentedUsers: [...this.consentedUsers.entries()].map(([id, displayName]) => ({ id, displayName })),
+      channels,
+      updatedAt: Date.now(),
+    };
+  }
+
+  startControlPolling() {
+    if (this.controlPollTimer) return;
+    void this.pollVoiceControls();
+    this.controlPollTimer = setInterval(() => { void this.pollVoiceControls(); }, 3000);
+    this.controlPollTimer.unref?.();
+  }
+
+  stopControlPolling() {
+    if (this.controlPollTimer) clearInterval(this.controlPollTimer);
+    this.controlPollTimer = null;
+  }
+
+  async pollVoiceControls() {
+    if (this.controlPollBusy || !this.started || this.waitingForExistingSession) return;
+    this.controlPollBusy = true;
+    try {
+      const data = await requestJarvisControl('/api/discord/voice/worker/poll', 'GET');
+      await requestJarvisControl('/api/discord/voice/worker/status', 'POST', {
+        snapshot: await this.getControlSnapshot(),
+      });
+      for (const command of Array.isArray(data.commands) ? data.commands : []) {
+        let result = null;
+        let error = null;
+        try {
+          if (command.action === 'join') {
+            const channel = await this.joinChannel(process.env.DISCORD_GUILD_ID, command.channelId);
+            result = { joined: true, channelId: channel.id, channelName: channel.name };
+          } else if (command.action === 'listen_start') {
+            result = await this.startListeningFromControl(command.channelId || this.connection?.joinConfig?.channelId);
+          } else if (command.action === 'listen_stop') {
+            this.stopListening();
+            result = { listening: false };
+          } else if (command.action === 'leave') {
+            this.stopListening();
+            this.autoJoinEnabled = false;
+            getVoiceConnection(process.env.DISCORD_GUILD_ID)?.destroy();
+            this.connection = null;
+            result = { connected: false };
+          } else if (command.action === 'proactive') {
+            this.proactiveVoiceEnabled = command.enabled === true;
+            result = { proactive: this.proactiveVoiceEnabled };
+          } else {
+            throw new Error('Unsupported Discord voice control action.');
+          }
+        } catch (err) {
+          error = err instanceof Error ? err.message : 'Voice control command failed.';
+        }
+        await requestJarvisControl('/api/discord/voice/worker/result', 'POST', {
+          commandId: command.id,
+          action: command.action,
+          result,
+          error,
+          snapshot: await this.getControlSnapshot(),
+        }).catch(err => this.logError('voice_control_result', err));
+      }
+    } catch (error) {
+      const now = Date.now();
+      if (now - this.marketPollLastErrorAt > 60_000) {
+        this.marketPollLastErrorAt = now;
+        this.logError('voice_control_poll', error);
+      }
+    } finally {
+      this.controlPollBusy = false;
+    }
   }
 
   startMarketSignalPolling() {
@@ -787,32 +898,50 @@ class DiscordVoiceService extends EventEmitter {
       await message.reply(`Voice command failed: ${error.message}`).catch(() => {});
     }
   }
+  activateListeningSession(transcriptChannel = null) {
+    if (this.listening) return false;
+    if (this.connection?.state?.status !== VoiceConnectionStatus.Ready) {
+      throw new Error('Jarvis must be connected to a Discord voice channel before listening can start.');
+    }
+    if (!process.env.GEMINI_API_KEY?.trim() && !process.env.JARVIS_WORKER_SHARED_TOKEN?.trim() && !process.env.VOICE_SERVICE_TOKEN?.trim()) {
+      throw new Error('Voice conversation requires GEMINI_API_KEY or JARVIS_WORKER_SHARED_TOKEN matching the Jarvis AI web service.');
+    }
+    const receiver = this.connection.receiver;
+    if (!receiver?.speaking) throw new Error('Discord voice receiver is unavailable');
+    this.transcriptChannel = transcriptChannel;
+    this.listening = true;
+    this.listenSession += 1;
+    this.consentedUsers.clear();
+    receiver.speaking.on('start', this.speakingHandler);
+    return true;
+  }
+
+  async startListeningFromControl(channelId) {
+    const guildId = this.validateSnowflake(process.env.DISCORD_GUILD_ID, 'DISCORD_GUILD_ID');
+    const requestedChannelId = this.validateSnowflake(channelId, 'requested voice channel ID');
+    if (!this.connection || this.connection.joinConfig?.channelId !== requestedChannelId ||
+        this.connection.state.status !== VoiceConnectionStatus.Ready) {
+      await this.joinChannel(guildId, requestedChannelId);
+    }
+    this.activateListeningSession(null);
+    return this.getControlSnapshot();
+  }
+
   async startListening(message) {
     if (this.listening) {
       await message.reply('Voice transcription is already active.');
       return;
     }
     if (this.connection?.state?.status !== VoiceConnectionStatus.Ready) {
-      await message.reply('Join the configured voice channel with !join before starting transcription.');
+      await message.reply('Join a voice channel with !join before starting transcription.');
       return;
     }
-    if (message.member?.voice?.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID) {
-      await message.reply('Join the configured voice channel before starting transcription.');
+    if (message.member?.voice?.channelId !== this.connection?.joinConfig?.channelId) {
+      await message.reply('Join the active voice channel before starting transcription.');
       return;
     }
-
-    if (!process.env.GEMINI_API_KEY?.trim() && !process.env.JARVIS_WORKER_SHARED_TOKEN?.trim() && !process.env.VOICE_SERVICE_TOKEN?.trim()) {
-      throw new Error('Voice conversation requires GEMINI_API_KEY or JARVIS_WORKER_SHARED_TOKEN matching the Jarvis AI web service.');
-    }
-    const receiver = this.connection.receiver;
-    if (!receiver?.speaking) throw new Error('Discord voice receiver is unavailable');
-
-    await message.reply('Voice transcription is active. No audio is processed until a participant types !voice-consent while connected to the voice channel. Transcripts will appear here; use !stop-listening to stop.');
-    this.transcriptChannel = message.channel;
-    this.listening = true;
-    this.listenSession += 1;
-    this.consentedUsers.clear();
-    receiver.speaking.on('start', this.speakingHandler);
+    this.activateListeningSession(message.channel);
+    await message.reply('Voice listening is active. Audio is only processed for participants who opt in with !voice-consent. Use !voice-withdraw to opt out or !stop-listening to stop.');
   }
 
   handleSpeaking(userId) {
@@ -867,7 +996,7 @@ class DiscordVoiceService extends EventEmitter {
   }
 
   enqueueExternalPcm(userId, pcm) {
-    if (!this.listening || !this.transcriptChannel) {
+    if (!this.listening) {
       return { accepted: false, reason: 'transcription_not_active' };
     }
     if (typeof userId !== 'string' || !SNOWFLAKE_PATTERN.test(userId)) {
@@ -1000,7 +1129,7 @@ class DiscordVoiceService extends EventEmitter {
       }
 
       // Wake-word mode is the safe default. Proactive comments require an explicit env opt-in.
-      if (!shouldRespondToVoice(transcript)) return;
+      if (!shouldRespondToVoice(transcript, { JARVIS_VOICE_PROACTIVE: this.proactiveVoiceEnabled ? 'true' : 'false' })) return;
       const prompt = stripJarvisWakePhrase(transcript) || 'Hello Jarvis. What can you help me with?';
       const reply = await this.generateVoiceReply(userId, prompt);
       if (reply && this.listening && session === this.listenSession && this.consentedUsers.has(userId)) {
@@ -1165,6 +1294,7 @@ class DiscordVoiceService extends EventEmitter {
 
   async stop() {
     this.autoJoinEnabled = false;
+    this.stopControlPolling();
     if (this.marketPollTimer) clearInterval(this.marketPollTimer);
     this.marketPollTimer = null;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);

@@ -38,7 +38,7 @@ const MAX_QUEUE = 20;
 const MAX_SPEECH_CHARS = 240;
 const DEDUPE_TTL_MS = 10 * 60 * 1000;
 const EXPECTED_APPLICATION_ID = '1581413296446378006';
-const EXPECTED_VOICE_CHANNEL_ID = '1575642619349041244';
+const { shouldRespondToVoice, stripJarvisWakePhrase } = require('./voiceConversationPolicy');
 const SNOWFLAKE_PATTERN = /^\d{17,20}$/;
 const MAX_UTTERANCE_BYTES = 48_000 * 2 * 2 * 15;
 const MAX_TRANSCRIPTION_QUEUE = 4;
@@ -101,7 +101,7 @@ async function getGeminiClients() {
 }
 
 async function requestJarvisApi(route, payload) {
-  const baseUrl = (process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterprises-web.onrender.com').replace(/\/+$/, '');
+  const baseUrl = normalizeControlBaseUrl(process.env.JARVIS_MARKET_API_URL);
   const token = process.env.JARVIS_WORKER_SHARED_TOKEN || process.env.VOICE_SERVICE_TOKEN;
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
   if (token) headers.Authorization = 'Bearer ' + token;
@@ -113,6 +113,28 @@ async function requestJarvisApi(route, payload) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `Jarvis AI API returned HTTP ${response.status}`);
+  return data;
+}
+
+function normalizeControlBaseUrl(value) {
+  let baseUrl = String(value || 'https://jarvis-enterpris.onrender.com').trim();
+  while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1);
+  return baseUrl;
+}
+
+async function requestJarvisControl(route, method = 'GET', payload) {
+  let baseUrl = process.env.JARVIS_MARKET_API_URL || 'https://jarvis-enterpris.onrender.com';
+  while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1);
+  const token = process.env.JARVIS_WORKER_SHARED_TOKEN || process.env.VOICE_SERVICE_TOKEN;
+  if (!token) throw new Error('JARVIS_WORKER_SHARED_TOKEN is required for Discord voice controls.');
+  const response = await fetch(baseUrl + route, {
+    method,
+    headers: { Authorization: 'Bearer ' + token, Accept: 'application/json', ...(payload ? { 'Content-Type': 'application/json' } : {}) },
+    ...(payload ? { body: JSON.stringify(payload) } : {}),
+    signal: AbortSignal.timeout(12_000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Jarvis voice control API returned HTTP ${response.status}`);
   return data;
 }
 
@@ -221,15 +243,21 @@ class DiscordVoiceService extends EventEmitter {
     this.marketPollTimer = null;
     this.marketPollBusy = false;
     this.marketPollLastErrorAt = 0;
+    this.controlPollTimer = null;
+    this.controlPollBusy = false;
+    this.proactiveVoiceEnabled = String(process.env.JARVIS_VOICE_PROACTIVE || '').toLowerCase() === 'true';
+    this.voiceChannelsCache = [];
+    this.voiceChannelsFetchedAt = 0;
     this.signalHandler = signal => this.publishSignal(signal);
     this.messageHandler = message => { void this.handleCommand(message); };
     this.speakingHandler = userId => this.handleSpeaking(userId);
     this.voiceStateHandler = (oldState, newState) => {
-      if (this.listening && newState.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID) {
+      const activeChannelId = this.connection?.joinConfig?.channelId || process.env.DISCORD_VOICE_CHANNEL_ID;
+      if (this.listening && newState.channelId !== activeChannelId) {
         this.withdrawConsent(oldState.id);
       }
       if (newState.id === this.client?.user?.id &&
-          newState.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID &&
+          newState.channelId !== activeChannelId &&
           this.started && this.autoJoinEnabled) {
         this.waitingForExistingSession = false;
         this.scheduleReconnect();
@@ -333,6 +361,8 @@ class DiscordVoiceService extends EventEmitter {
       if (existingVoiceChannel) {
         this.waitingForExistingSession = true;
         console.warn('[discord-voice] Existing bot voice session detected; this instance will wait until it disconnects before taking ownership.');
+        // Keep the poller ready; it remains idle until this process becomes the voice owner.
+        this.startControlPolling();
         return true;
       }
 
@@ -340,6 +370,7 @@ class DiscordVoiceService extends EventEmitter {
       this.waitingForExistingSession = false;
       this.reconnectAttempts = 0;
       this.startMarketSignalPolling();
+      this.startControlPolling();
       this.emit('ready');
       return true;
     } catch (error) {
@@ -349,6 +380,7 @@ class DiscordVoiceService extends EventEmitter {
         configuredGuildId: DISCORD_GUILD_ID,
         configuredVoiceChannelId: DISCORD_VOICE_CHANNEL_ID,
       });
+      if (this.started) this.startControlPolling();
       this.scheduleReconnect();
       throw error;
     }
@@ -364,34 +396,23 @@ class DiscordVoiceService extends EventEmitter {
 
   async joinChannelOnce(guildId, channelId) {
     const configuredGuildId = this.validateSnowflake(process.env.DISCORD_GUILD_ID, 'DISCORD_GUILD_ID');
-    const configuredChannelId = this.validateSnowflake(process.env.DISCORD_VOICE_CHANNEL_ID, 'DISCORD_VOICE_CHANNEL_ID');
     this.validateSnowflake(guildId, 'requested guild ID');
-    this.validateSnowflake(channelId, 'requested voice channel ID');
+    const requestedChannelId = this.validateSnowflake(channelId, 'requested voice channel ID');
+    const configuredChannelId = process.env.DISCORD_VOICE_CHANNEL_ID || null;
 
     const idCheck = {
       configuredChannelId,
-      requestedChannelId: channelId,
-      expectedChannelId: EXPECTED_VOICE_CHANNEL_ID,
+      requestedChannelId,
       configuredGuildId,
       requestedGuildId: guildId,
       validation: 'pending',
     };
     console.info('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_check', ...idCheck }));
 
-    if (configuredChannelId !== EXPECTED_VOICE_CHANNEL_ID) {
-      idCheck.validation = 'failed_configured_channel_mismatch';
-      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
-      throw new Error('DISCORD_VOICE_CHANNEL_ID must equal the approved voice channel ID');
-    }
     if (guildId !== configuredGuildId) {
       idCheck.validation = 'failed_guild_mismatch';
       console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
-      throw new Error('Join rejected: requested guild does not match DISCORD_GUILD_ID');
-    }
-    if (channelId !== configuredChannelId || channelId !== EXPECTED_VOICE_CHANNEL_ID) {
-      idCheck.validation = 'failed_requested_channel_mismatch';
-      console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
-      throw new Error('Join rejected: requested channel does not match the approved DISCORD_VOICE_CHANNEL_ID');
+      throw new Error('Join rejected: requested guild does not match the configured DISCORD_GUILD_ID');
     }
     if (!this.client?.user || this.client.user.id !== EXPECTED_APPLICATION_ID) {
       idCheck.validation = 'failed_bot_identity';
@@ -405,18 +426,18 @@ class DiscordVoiceService extends EventEmitter {
       console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck, fetchedGuildId: guild?.id || null }));
       throw new Error('Fetched guild does not match DISCORD_GUILD_ID');
     }
-    const channel = await guild.channels.fetch(configuredChannelId);
+    const channel = await guild.channels.fetch(requestedChannelId);
     idCheck.fetchedChannelId = channel?.id || null;
     idCheck.fetchedChannelGuildId = channel?.guildId || null;
     if (!channel || ![ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type)) {
       idCheck.validation = 'failed_channel_missing_or_not_voice';
       console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
-      throw new Error('Configured target is missing or is not a voice or stage channel');
+      throw new Error('Requested target is missing or is not a voice or stage channel');
     }
     if (channel.guildId !== configuredGuildId) {
       idCheck.validation = 'failed_channel_wrong_guild';
       console.error('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
-      throw new Error('Configured voice channel does not belong to DISCORD_GUILD_ID');
+      throw new Error('Requested voice channel does not belong to DISCORD_GUILD_ID');
     }
     idCheck.validation = 'passed';
     console.info('[discord-voice]', JSON.stringify({ event: 'voice_channel_id_validation', ...idCheck }));
@@ -441,7 +462,7 @@ class DiscordVoiceService extends EventEmitter {
     console.info('[discord-voice]', JSON.stringify({
       event: 'voice_permission_audit',
       guildId: configuredGuildId,
-      channelId: configuredChannelId,
+      channelId: channel.id,
       channelName: channel.name,
       botId: botMember.id,
       applicationId: this.client.application?.id || EXPECTED_APPLICATION_ID,
@@ -457,7 +478,7 @@ class DiscordVoiceService extends EventEmitter {
       const error = new Error('Could not resolve the bot member permissions for the configured voice channel');
       this.logError('channel_permission_check', error, {
         guildId: configuredGuildId,
-        channelId: configuredChannelId,
+        channelId: channel.id,
         isAdministrator,
         missingPermissions,
       });
@@ -467,7 +488,7 @@ class DiscordVoiceService extends EventEmitter {
       const error = new Error(`Bot is missing effective channel permissions: ${missingPermissions.join(', ')}`);
       this.logError('channel_permission_check', error, {
         guildId: configuredGuildId,
-        channelId: configuredChannelId,
+        channelId: channel.id,
         isAdministrator,
         effectivePermissions: permissions.toArray(),
         missingPermissions,
@@ -477,7 +498,7 @@ class DiscordVoiceService extends EventEmitter {
 
     console.info('[discord-voice]', JSON.stringify({
       event: 'voice_join_attempt',
-      configuredChannelId,
+      configuredChannelId: channelId,
       requestedChannelId: channelId,
       fetchedChannelId: channel.id,
       guildId: guild.id,
@@ -491,7 +512,7 @@ class DiscordVoiceService extends EventEmitter {
         current.joinConfig?.channelId === channel.id) {
       this.connection = current;
       current.on('error', error => {
-        this.logError('voice_connection', error, { guildId: configuredGuildId, channelId: configuredChannelId });
+        this.logError('voice_connection', error, { guildId: configuredGuildId, channelId: channel.id });
         if (current.state.status !== VoiceConnectionStatus.Ready) this.scheduleReconnect();
       });
       try {
@@ -503,7 +524,7 @@ class DiscordVoiceService extends EventEmitter {
         return channel;
       } catch (error) {
         this.logError('existing_voice_connection_not_ready', error, {
-          guildId: configuredGuildId, channelId: configuredChannelId,
+          guildId: configuredGuildId, channelId: channel.id,
         });
         current.destroy();
         if (this.connection === current) this.connection = null;
@@ -522,7 +543,7 @@ class DiscordVoiceService extends EventEmitter {
     });
     this.connection.subscribe(this.player);
     this.connection.on('error', error => {
-      this.logError('voice_connection', error, { guildId: configuredGuildId, channelId: configuredChannelId });
+      this.logError('voice_connection', error, { guildId: configuredGuildId, channelId: channel.id });
       if (this.connection?.state?.status !== VoiceConnectionStatus.Ready) this.scheduleReconnect();
     });
     this.connection.on('stateChange', (oldState, newState) => {
@@ -531,7 +552,7 @@ class DiscordVoiceService extends EventEmitter {
         from: oldState.status,
         to: newState.status,
         guildId: configuredGuildId,
-        channelId: configuredChannelId,
+        channelId: channel.id,
         timestamp: new Date().toISOString(),
       }));
     });
@@ -543,7 +564,7 @@ class DiscordVoiceService extends EventEmitter {
           entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
         ]);
       } catch (error) {
-        this.logError('voice_disconnected', error, { guildId: configuredGuildId, channelId: configuredChannelId });
+        this.logError('voice_disconnected', error, { guildId: configuredGuildId, channelId: channel.id });
         try { connection.destroy(); } catch (_) { /* already destroyed */ }
         if (this.connection === connection) this.connection = null;
         this.stopListening();
@@ -557,7 +578,7 @@ class DiscordVoiceService extends EventEmitter {
     } catch (error) {
       this.logError('voice_ready_timeout', error, {
         guildId: configuredGuildId,
-        channelId: configuredChannelId,
+        channelId: channel.id,
         connectionState: this.connection?.state?.status || null,
       });
       throw error;
@@ -566,6 +587,102 @@ class DiscordVoiceService extends EventEmitter {
     // Resume announcements that arrived while the Discord transport was reconnecting.
     void this.playNext();
     return channel;
+  }
+
+  async getControlSnapshot() {
+    const guildId = process.env.DISCORD_GUILD_ID;
+    const guild = this.client && guildId ? await this.client.guilds.fetch(guildId).catch(() => null) : null;
+    if (guild && Date.now() - this.voiceChannelsFetchedAt > 30_000) {
+      const collection = await guild.channels.fetch().catch(() => null);
+      if (collection) {
+        this.voiceChannelsCache = [...collection.values()]
+          .filter(channel => channel && [ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type))
+          .map(channel => ({ id: channel.id, name: channel.name, type: channel.type === ChannelType.GuildStageVoice ? 'stage' : 'voice' }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        this.voiceChannelsFetchedAt = Date.now();
+      }
+    }
+    const channels = this.voiceChannelsCache;
+    return {
+      online: Boolean(this.started && this.client?.user),
+      botName: this.client?.user?.username || null,
+      guildId: guildId || null,
+      connected: this.connection?.state?.status === VoiceConnectionStatus.Ready,
+      connectionState: this.connection?.state?.status || 'offline',
+      channelId: this.connection?.joinConfig?.channelId || null,
+      listening: this.listening,
+      proactive: this.proactiveVoiceEnabled,
+      consentedUsers: [...this.consentedUsers.entries()].map(([id, displayName]) => ({ id, displayName })),
+      channels,
+      updatedAt: Date.now(),
+    };
+  }
+
+  startControlPolling() {
+    if (this.controlPollTimer) return;
+    void this.pollVoiceControls();
+    this.controlPollTimer = setInterval(() => { void this.pollVoiceControls(); }, 3000);
+    this.controlPollTimer.unref?.();
+  }
+
+  stopControlPolling() {
+    if (this.controlPollTimer) clearInterval(this.controlPollTimer);
+    this.controlPollTimer = null;
+  }
+
+  async pollVoiceControls() {
+    if (this.controlPollBusy || !this.started || this.waitingForExistingSession) return;
+    this.controlPollBusy = true;
+    try {
+      const data = await requestJarvisControl('/api/discord/voice/worker/poll', 'GET');
+      await requestJarvisControl('/api/discord/voice/worker/status', 'POST', {
+        snapshot: await this.getControlSnapshot(),
+      });
+      for (const command of Array.isArray(data.commands) ? data.commands : []) {
+        let result = null;
+        let error = null;
+        try {
+          if (command.action === 'join') {
+            this.autoJoinEnabled = true;
+            const channel = await this.joinChannel(process.env.DISCORD_GUILD_ID, command.channelId);
+            result = { joined: true, channelId: channel.id, channelName: channel.name };
+          } else if (command.action === 'listen_start') {
+            result = await this.startListeningFromControl(command.channelId || this.connection?.joinConfig?.channelId);
+          } else if (command.action === 'listen_stop') {
+            this.stopListening();
+            result = { listening: false };
+          } else if (command.action === 'leave') {
+            this.stopListening();
+            this.autoJoinEnabled = false;
+            getVoiceConnection(process.env.DISCORD_GUILD_ID)?.destroy();
+            this.connection = null;
+            result = { connected: false };
+          } else if (command.action === 'proactive') {
+            this.proactiveVoiceEnabled = command.enabled === true;
+            result = { proactive: this.proactiveVoiceEnabled };
+          } else {
+            throw new Error('Unsupported Discord voice control action.');
+          }
+        } catch (err) {
+          error = err instanceof Error ? err.message : 'Voice control command failed.';
+        }
+        await requestJarvisControl('/api/discord/voice/worker/result', 'POST', {
+          commandId: command.id,
+          action: command.action,
+          result,
+          error,
+          snapshot: await this.getControlSnapshot(),
+        }).catch(err => this.logError('voice_control_result', err));
+      }
+    } catch (error) {
+      const now = Date.now();
+      if (now - this.marketPollLastErrorAt > 60_000) {
+        this.marketPollLastErrorAt = now;
+        this.logError('voice_control_poll', error);
+      }
+    } finally {
+      this.controlPollBusy = false;
+    }
   }
 
   startMarketSignalPolling() {
@@ -760,7 +877,7 @@ class DiscordVoiceService extends EventEmitter {
           await message.reply('Transcription is not active. Ask a moderator to start it with !listen.');
           return;
         }
-        if (message.member?.voice?.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID) {
+        if (message.member?.voice?.channelId !== this.connection?.joinConfig?.channelId) {
           await message.reply('Join the configured voice channel before opting in.');
           return;
         }
@@ -797,32 +914,51 @@ class DiscordVoiceService extends EventEmitter {
       await message.reply(`Voice command failed: ${error.message}`).catch(() => {});
     }
   }
+  activateListeningSession(transcriptChannel = null) {
+    if (this.listening) return false;
+    if (this.connection?.state?.status !== VoiceConnectionStatus.Ready) {
+      throw new Error('Jarvis must be connected to a Discord voice channel before listening can start.');
+    }
+    if (!process.env.GEMINI_API_KEY?.trim() && !process.env.JARVIS_WORKER_SHARED_TOKEN?.trim() && !process.env.VOICE_SERVICE_TOKEN?.trim()) {
+      throw new Error('Voice conversation requires GEMINI_API_KEY or JARVIS_WORKER_SHARED_TOKEN matching the Jarvis AI web service.');
+    }
+    const receiver = this.connection.receiver;
+    if (!receiver?.speaking) throw new Error('Discord voice receiver is unavailable');
+    this.transcriptChannel = transcriptChannel;
+    this.listening = true;
+    this.listenSession += 1;
+    this.consentedUsers.clear();
+    receiver.speaking.on('start', this.speakingHandler);
+    return true;
+  }
+
+  async startListeningFromControl(channelId) {
+    this.autoJoinEnabled = true;
+    const guildId = this.validateSnowflake(process.env.DISCORD_GUILD_ID, 'DISCORD_GUILD_ID');
+    const requestedChannelId = this.validateSnowflake(channelId, 'requested voice channel ID');
+    if (!this.connection || this.connection.joinConfig?.channelId !== requestedChannelId ||
+        this.connection.state.status !== VoiceConnectionStatus.Ready) {
+      await this.joinChannel(guildId, requestedChannelId);
+    }
+    this.activateListeningSession(null);
+    return this.getControlSnapshot();
+  }
+
   async startListening(message) {
     if (this.listening) {
       await message.reply('Voice transcription is already active.');
       return;
     }
     if (this.connection?.state?.status !== VoiceConnectionStatus.Ready) {
-      await message.reply('Join the configured voice channel with !join before starting transcription.');
+      await message.reply('Join a voice channel with !join before starting transcription.');
       return;
     }
-    if (message.member?.voice?.channelId !== process.env.DISCORD_VOICE_CHANNEL_ID) {
-      await message.reply('Join the configured voice channel before starting transcription.');
+    if (message.member?.voice?.channelId !== this.connection?.joinConfig?.channelId) {
+      await message.reply('Join the active voice channel before starting transcription.');
       return;
     }
-
-    if (!process.env.GEMINI_API_KEY?.trim() && !process.env.JARVIS_WORKER_SHARED_TOKEN?.trim() && !process.env.VOICE_SERVICE_TOKEN?.trim()) {
-      throw new Error('Voice conversation requires GEMINI_API_KEY or JARVIS_WORKER_SHARED_TOKEN matching the Jarvis AI web service.');
-    }
-    const receiver = this.connection.receiver;
-    if (!receiver?.speaking) throw new Error('Discord voice receiver is unavailable');
-
-    await message.reply('Voice transcription is active. No audio is processed until a participant types !voice-consent while connected to the voice channel. Transcripts will appear here; use !stop-listening to stop.');
-    this.transcriptChannel = message.channel;
-    this.listening = true;
-    this.listenSession += 1;
-    this.consentedUsers.clear();
-    receiver.speaking.on('start', this.speakingHandler);
+    this.activateListeningSession(message.channel);
+    await message.reply('Voice listening is active. Audio is only processed for participants who opt in with !voice-consent. Use !voice-withdraw to opt out or !stop-listening to stop.');
   }
 
   handleSpeaking(userId) {
@@ -877,7 +1013,7 @@ class DiscordVoiceService extends EventEmitter {
   }
 
   enqueueExternalPcm(userId, pcm) {
-    if (!this.listening || !this.transcriptChannel) {
+    if (!this.listening) {
       return { accepted: false, reason: 'transcription_not_active' };
     }
     if (typeof userId !== 'string' || !SNOWFLAKE_PATTERN.test(userId)) {
@@ -1001,16 +1137,25 @@ class DiscordVoiceService extends EventEmitter {
         transcript = String(transcription.text || '').trim().slice(0, MAX_TRANSCRIPT_CHARS);
       }
       if (!transcript || !this.listening || session !== this.listenSession || !this.consentedUsers.has(userId)) return;
-      await this.transcriptChannel.send({
-        content: `**${displayName || userId}:** ${transcript}`,
-        allowedMentions: { parse: [] },
-      });
-      const reply = await this.generateVoiceReply(userId, transcript);
-      if (reply && this.listening && session === this.listenSession && this.consentedUsers.has(userId)) {
+      const postTranscripts = String(process.env.JARVIS_VOICE_POST_TRANSCRIPTS || '').toLowerCase() === 'true';
+      if (postTranscripts && this.transcriptChannel) {
         await this.transcriptChannel.send({
-          content: `**JARVIS → ${displayName || userId}:** ${reply}`,
+          content: `**${displayName || userId}:** ${transcript}`,
           allowedMentions: { parse: [] },
         });
+      }
+
+      // Wake-word mode is the safe default. Proactive comments require an explicit env opt-in.
+      if (!shouldRespondToVoice(transcript, { JARVIS_VOICE_PROACTIVE: this.proactiveVoiceEnabled ? 'true' : 'false' })) return;
+      const prompt = stripJarvisWakePhrase(transcript) || 'Hello Jarvis. What can you help me with?';
+      const reply = await this.generateVoiceReply(userId, prompt);
+      if (reply && this.listening && session === this.listenSession && this.consentedUsers.has(userId)) {
+        if (postTranscripts && this.transcriptChannel) {
+          await this.transcriptChannel.send({
+            content: `**JARVIS → ${displayName || userId}:** ${reply}`,
+            allowedMentions: { parse: [] },
+          });
+        }
         if (this.queue.length >= MAX_QUEUE) this.queue.shift();
         this.queue.push(reply);
         void this.playNext();
@@ -1097,9 +1242,14 @@ class DiscordVoiceService extends EventEmitter {
           audioBytes = Buffer.from(remote.audioBase64, 'base64');
           mimeType = String(remote.mimeType || 'audio/wav').toLowerCase();
         } else {
-          throw new Error(remote.reason || 'Jarvis AI web service returned no speech audio.');
+          const error = new Error(remote.reason || 'Jarvis AI web service returned no speech audio.');
+          if (remote.quotaCooldown === true) error.quotaCooldown = true;
+          throw error;
         }
       } catch (remoteError) {
+        // Do not bypass the website's shared Gemini cooldown by immediately retrying Gemini here.
+        // The website endpoint tries the configured OpenAI speech fallback before reporting cooldown.
+        if (remoteError?.quotaCooldown === true) throw remoteError;
         if (!process.env.GEMINI_API_KEY?.trim()) throw remoteError;
         const { tts } = await getGeminiClients();
         const speech = await tts.models.generateContent({
@@ -1122,8 +1272,9 @@ class DiscordVoiceService extends EventEmitter {
         mimeType = String(audioPart.inlineData.mimeType || 'audio/pcm;rate=24000').toLowerCase();
       }
       if (!audioBytes?.length) throw new Error('Jarvis speech generation returned empty audio.');
-      if (mimeType.includes('wav')) await fs.writeFile(audioFile, audioBytes);
-      else {
+      if (mimeType.includes('wav') || mimeType.includes('mpeg') || mimeType.includes('mp3')) {
+        await fs.writeFile(audioFile, audioBytes);
+      } else {
         const sampleRate = Number(mimeType.match(/rate=(\\d+)/)?.[1] || 24_000);
         const channels = /stereo|channels=2/.test(mimeType) ? 2 : 1;
         await fs.writeFile(audioFile, pcmToWav(audioBytes, sampleRate, channels));
@@ -1160,6 +1311,7 @@ class DiscordVoiceService extends EventEmitter {
 
   async stop() {
     this.autoJoinEnabled = false;
+    this.stopControlPolling();
     if (this.marketPollTimer) clearInterval(this.marketPollTimer);
     this.marketPollTimer = null;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
@@ -1179,4 +1331,4 @@ class DiscordVoiceService extends EventEmitter {
   }
 }
 
-module.exports = { DiscordVoiceService, downsample48kStereoTo16kMono, marketScanToSignal, pcmToWav, toAnnouncement };
+module.exports = { DiscordVoiceService, downsample48kStereoTo16kMono, marketScanToSignal, normalizeControlBaseUrl, pcmToWav, toAnnouncement };

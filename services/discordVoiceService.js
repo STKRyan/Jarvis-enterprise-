@@ -373,6 +373,7 @@ class DiscordVoiceService extends EventEmitter {
         configuredGuildId: DISCORD_GUILD_ID,
         configuredVoiceChannelId: DISCORD_VOICE_CHANNEL_ID,
       });
+      if (this.started) this.startControlPolling();
       this.scheduleReconnect();
       throw error;
     }
